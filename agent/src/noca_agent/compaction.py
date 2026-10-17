@@ -220,6 +220,38 @@ def image_bytes(messages):
     return sum(size(getattr(part, 'content', None)) for message in messages for part in message.parts)
 
 
+IMAGE_PLACEHOLDER = ('[An earlier screenshot was removed to keep the request within size limits; '
+                     'take a new screenshot if you need to see the current state.]')
+# Summary failures tolerated before summaries stop for the rest of the step; dropping old
+# screenshots stays available, so media never grows until the provider rejects the request.
+MAX_SUMMARY_FAILURES = 3
+
+
+def without_old_images(messages, keep_from):
+    """The history with screenshots before message `keep_from` replaced by a short note.
+
+    Message order, tool calls and tool results are unchanged; only attached media in older
+    parts becomes text, so the latest exchange keeps its images."""
+    def strip(value):
+        if isinstance(value, BinaryContent) and value.is_image:
+            return IMAGE_PLACEHOLDER
+        if isinstance(value, list):
+            return [strip(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(strip(item) for item in value)
+        return value
+
+    pruned = []
+    for index, message in enumerate(messages):
+        if index >= keep_from or not isinstance(message, ModelRequest):
+            pruned.append(message)
+            continue
+        parts = [replace(part, content=strip(part.content)) if hasattr(part, 'content') else part
+                 for part in message.parts]
+        pruned.append(replace(message, parts=parts))
+    return pruned
+
+
 class ExecutorCompaction:
     def __init__(self, threshold, artifacts: Path, summarize, emit, max_image_bytes=MAX_IMAGE_BYTES):
         self.threshold = threshold
@@ -228,7 +260,22 @@ class ExecutorCompaction:
         self.summarize = summarize
         self.emit = emit
         self.summary_disabled = False
+        self.summary_failures = 0
         self.archive_failed = False
+
+    def prune_images(self, messages, before, media):
+        """Fallback when no summary can be made: drop older screenshots so attached media stays
+        under the request size limit. Returns None when that is not enough."""
+        keep_from = next((index for index in range(len(messages) - 1, -1, -1)
+                          if isinstance(messages[index], ModelResponse)), 0)
+        pruned = without_old_images(messages, keep_from)
+        after_media = image_bytes(pruned)
+        if after_media >= media or after_media > self.max_image_bytes * .5:
+            return None
+        self.emit('context_images_pruned', estimated_tokens_before=before,
+                  estimated_tokens_after=estimated_tokens(pruned, use_usage=False),
+                  image_bytes_before=media, image_bytes_after=after_media)
+        return pruned
 
     async def process(self, ctx: RunContext, messages):
         def skip(reason, *, disable=False):
@@ -236,13 +283,15 @@ class ExecutorCompaction:
             self.emit('context_compaction_skipped', reason=reason)
             return messages
 
-        if self.archive_failed or self.summary_disabled:
+        if self.archive_failed:
             return messages
         before = estimated_tokens(messages)
         media = image_bytes(messages)
         self.emit('context_size', estimated_input_tokens=before, image_bytes=media)
         if before <= self.threshold and media <= self.max_image_bytes:
             return messages
+        if self.summary_disabled:
+            return self.prune_images(messages, before, media) or skip('context_compaction_failed')
         # Keep the original task request and the latest complete exchange.
         # Cut only after complete tool transactions, never across an approval.
         pending, cuts = set(), []
@@ -257,7 +306,8 @@ class ExecutorCompaction:
                     and isinstance(messages[cut], ModelResponse)):
                 cuts.append(cut)
         if pending or not cuts:
-            return skip('context_compaction_unavailable')
+            return (media > self.max_image_bytes and self.prune_images(messages, before, media)
+                    ) or skip('context_compaction_unavailable')
         # Leave substantial headroom: at a 70% trigger, the target is about
         # 45% of the usable window. Reserve part of that target for the handoff.
         target = self.threshold * .65
@@ -267,7 +317,8 @@ class ExecutorCompaction:
                     if estimated_tokens([first, *messages[cut:]], use_usage=False) < target * .8
                     and image_bytes([first, *messages[cut:]]) < media_target), None)
         if cut is None:
-            return skip('context_compaction_insufficient')
+            return (media > self.max_image_bytes and self.prune_images(messages, before, media)
+                    ) or skip('context_compaction_insufficient')
         archive = self.artifacts / f'context-{uuid4().hex}.json'
         try:
             self.artifacts.mkdir(parents=True, exist_ok=True)
@@ -279,7 +330,11 @@ class ExecutorCompaction:
         def abandon(reason):
             # No handoff will name this archive, so it could never be recalled.
             archive.unlink(missing_ok=True)
-            return skip(reason, disable=True)
+            self.summary_failures += 1
+            self.summary_disabled = self.summary_failures >= MAX_SUMMARY_FAILURES
+            self.emit('context_compaction_skipped', reason=reason)
+            # Without a summary, still keep media bounded rather than let the next request fail.
+            return self.prune_images(messages, before, media) or messages
         try:
             summary = await self.summarize(messages[:cut])
         except CompactionError:

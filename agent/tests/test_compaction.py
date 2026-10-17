@@ -9,7 +9,7 @@ from datetime import datetime, UTC, timedelta
 from pydantic_ai.usage import RequestUsage
 
 from pydantic_ai.messages import BinaryContent, ModelRequest, ModelResponse, UserPromptPart, ToolCallPart, ToolReturnPart, TextPart, ModelMessagesTypeAdapter, ToolSearchReturnPart, ToolAvailabilityDeltaPart
-from noca_agent.compaction import ExecutorCompaction, MAX_IMAGE_BYTES, SUMMARY_PREFIX, image_bytes, archive_lineage, as_plain_conversation, estimated_tokens, read_archive, referenced_archives
+from noca_agent.compaction import ExecutorCompaction, IMAGE_PLACEHOLDER, MAX_IMAGE_BYTES, MAX_SUMMARY_FAILURES, SUMMARY_PREFIX, image_bytes, archive_lineage, as_plain_conversation, estimated_tokens, read_archive, referenced_archives
 from noca_agent.config import Limits, ModelSettings, ConfigurationError
 import test_executor as executor
 
@@ -762,7 +762,9 @@ class ExecutorCompactionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, 'completed', result.error)
         self.assertIsNone(result.uncertain_call_id)
         self.assertEqual(result.substeps, len(calls))
-        self.assertEqual(result.model_requests, len(calls) + 1)
+        # A failed summary no longer stops compaction for the step at once; it stops after
+        # MAX_SUMMARY_FAILURES failed attempts.
+        self.assertEqual(result.model_requests, len(calls) + MAX_SUMMARY_FAILURES)
         self.assertEqual(len(result.history), 1 + len(calls) * 2)
         self.assertNotIn('private provider diagnostic', str(result.history))
 
@@ -800,7 +802,7 @@ class ExecutorCompactionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result.history), 1 + len(calls) * 2)
         self.assertNotIn('INCOMPLETE_HANDOFF', str(result.history))
         self.assertFalse(any(e['event'] == 'context_compacted' for e in events))
-        self.assertEqual(result.model_requests, len(calls) + 1)
+        self.assertEqual(result.model_requests, len(calls) + MAX_SUMMARY_FAILURES)
         # A rejected summary leaves no archive: no handoff could ever name it.
         self.assertFalse(list(self.root.rglob('context-*.json')))
 
@@ -825,6 +827,37 @@ class RequestSizeCompactionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result[-2:], messages[-2:])
         compacted = dict(self.events)['context_compacted']
         self.assertGreater(compacted['image_bytes_before'], MAX_IMAGE_BYTES)
+
+    async def test_failed_summary_drops_old_screenshots_instead_of_growing(self):
+        async def failing(prefix):
+            from noca_agent.compaction import CompactionError
+            raise CompactionError('context_compaction_failed')
+        self.compactor.summarize = failing
+        messages = screenshot_history(17, 1_500_000)
+        result = await self.compactor.process(None, messages)
+        self.assertLess(image_bytes(result), MAX_IMAGE_BYTES / 2)
+        # Same messages in the same order; only older screenshots became a note.
+        self.assertEqual(len(result), len(messages))
+        self.assertEqual([type(m) for m in result], [type(m) for m in messages])
+        self.assertEqual(result[-1], messages[-1])
+        self.assertIn(IMAGE_PLACEHOLDER, str(result))
+        names = [name for name, _ in self.events]
+        self.assertIn('context_images_pruned', names)
+        self.assertNotIn('context_compacted', names)
+        self.assertFalse(self.compactor.summary_disabled)
+
+    async def test_after_repeated_summary_failures_screenshots_are_still_bounded(self):
+        async def failing(prefix):
+            from noca_agent.compaction import CompactionError
+            raise CompactionError('context_compaction_failed')
+        self.compactor.summarize = failing
+        self.compactor.summary_failures = MAX_SUMMARY_FAILURES - 1
+        await self.compactor.process(None, screenshot_history(17, 1_500_000))
+        self.assertTrue(self.compactor.summary_disabled)
+        self.events.clear()
+        result = await self.compactor.process(None, screenshot_history(17, 1_500_000))
+        self.assertLess(image_bytes(result), MAX_IMAGE_BYTES / 2)
+        self.assertIn('context_images_pruned', [name for name, _ in self.events])
 
     async def test_history_within_both_limits_is_unchanged(self):
         messages = screenshot_history(5, 1_500_000)
