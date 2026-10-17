@@ -174,6 +174,58 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(final["status"], "succeeded", final)
         self.assertEqual(seen[-1]["context"]["execution_environment"], environment)
 
+    async def run_with_action_budget(self, used, limit):
+        """Run one step under a host action budget; return planner contexts and executor notices."""
+        self.plans = [{"steps": [step("a")]}]
+        counter, planned, notices = {"used": used}, [], []
+
+        async def planning(messages, info):
+            planned.append(json.loads(next(p.content for m in messages for p in m.parts
+                                           if isinstance(p, UserPromptPart)))["context"])
+            return await self.planning(messages, info)
+
+        async def executing(messages, info):
+            notices.append([p.content for p in messages[-1].parts
+                            if isinstance(p, UserPromptPart) and "actions remain" in p.content])
+            return await self.executing(messages, info)
+
+        async def before_prediction(step_id):
+            counter["used"] += 1
+
+        runner = Orchestrator(self.settings, self.store, self.clients,
+                              approval_required=lambda *args: False, before_prediction=before_prediction,
+                              action_budget=lambda: (counter["used"], limit),
+                              planner_model=FunctionModel(planning), executor_model=FunctionModel(executing))
+        final = await runner.run("t", "Build and verify", "sequential")
+        self.assertEqual(final["status"], "succeeded", final["final"])
+        return planned, notices
+
+    async def test_action_budget_is_shown_to_the_planner_and_executor_warned_when_low(self):
+        planned, notices = await self.run_with_action_budget(used=17, limit=20)
+        budget = planned[0]["action_budget"]
+        self.assertEqual((budget["used"], budget["limit"], budget["remaining"], budget["low"]), (17, 20, 3, True))
+        self.assertIn("save deliverables", budget["note"])
+        self.assertTrue(notices and all(len(n) == 1 for n in notices))
+        self.assertIn("Only 2 of 20 actions remain", notices[0][0])
+        self.assertIn("Save every deliverable now", notices[0][0])
+
+    async def test_ample_action_budget_sends_no_notice_and_no_budget_means_no_context(self):
+        planned, notices = await self.run_with_action_budget(used=0, limit=100)
+        self.assertFalse(planned[0]["action_budget"]["low"])
+        self.assertEqual([n for n in notices if n], [])
+        seen = []
+
+        async def planning(messages, info):
+            seen.append(json.loads(next(p.content for m in messages for p in m.parts
+                                        if isinstance(p, UserPromptPart)))["context"])
+            return await self.planning(messages, info)
+
+        final = await Orchestrator(self.settings, self.store, self.clients, approval_required=lambda *args: False,
+                                   planner_model=FunctionModel(planning),
+                                   executor_model=FunctionModel(self.executing)).run("t2", "Build and verify", "sequential")
+        self.assertEqual(final["status"], "succeeded", final["final"])
+        self.assertNotIn("action_budget", seen[0])
+
     async def test_uncapped_task_runs_downstream_steps_after_400_reserved_requests(self):
         self.settings.limits.max_model_requests = None
         self.settings.limits.max_substeps = 2

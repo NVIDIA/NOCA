@@ -102,10 +102,21 @@ async def _settle_operations(clients, results):
     return settled
 
 
+LOW_BUDGET_FRACTION = 0.15
+ACTION_BUDGET_NOTE = (
+    "The host allows a limited number of actions (executor model requests) for the whole task; work "
+    "that is not finished and saved when they run out is lost. Plan the fewest steps that complete "
+    "every requirement, and save deliverables as soon as they are produced.")
+LOW_BUDGET_NOTICE = (
+    "Only {remaining} of {limit} actions remain for the whole task. Save every deliverable now in its "
+    "required form and location. Do not start rework that removes or replaces saved work; finish "
+    "the remaining requirements in the fewest actions.")
+
+
 class Orchestrator:
     def __init__(self, settings: Settings, store: Store, clients: ServiceClients, *,
                  approval_required, planner_model=None, executor_model=None, approve_tools=False, before_prediction=None, execution_context: str = "",
-                 unattended: bool = False):
+                 unattended: bool = False, action_budget=None):
         if not callable(approval_required):
             raise ValueError("An explicit approval policy is required")
         self.settings, self.store, self.clients = settings, store, clients
@@ -117,6 +128,8 @@ class Orchestrator:
         self.execution_context = execution_context
         # No human answers recovery questions; uncertain outcomes are verified by replanning.
         self.unattended = unattended
+        # Host-imposed action limit beyond this agent's own, as `() -> (used, limit)`.
+        self.action_budget = action_budget
 
     def _initialize(self, task_id, token, query):
         self.task_id, self.token = task_id, token
@@ -578,6 +591,20 @@ class Orchestrator:
         if any(r["kind"] in {"pause", "stop"} for r in self._controls()):
             await self._handle_controls()
 
+    def _budget(self):
+        if self.action_budget is None:
+            return None
+        used, limit = self.action_budget()
+        remaining = max(limit - used, 0)
+        return {"used": used, "limit": limit, "remaining": remaining,
+                "low": remaining <= limit * LOW_BUDGET_FRACTION}
+
+    def _budget_notice(self):
+        budget = self._budget()
+        if budget is None or not budget["low"]:
+            return None
+        return LOW_BUDGET_NOTICE.format(**budget)
+
     def _context(self, role="planner", step_id=None):
         """Role-specific view. Executors get evidence detail for their dependencies;
         the assessor keeps full observations of current-plan steps it may cite."""
@@ -586,6 +613,7 @@ class Orchestrator:
                  **{s.id: s.model_dump(exclude={"reuse"}) for s in (self.plan.steps if self.plan else [])}}
         return {
             "execution_environment": self.execution_context,
+            **({"action_budget": {**budget, "note": ACTION_BUDGET_NOTE}} if (budget := self._budget()) else {}),
             "responses": self.responses,
             "recovery_reviewed_steps": self.reviewed_interruptions,
             "requirements": [{"requirement_id": f"r{i+1}", "text": r}
@@ -983,6 +1011,7 @@ class Orchestrator:
             on_substep=lambda step_id=step.id: self._reserve_request(step_id),
             substep_limit=self.substep_limit, audit=self._audit("executor", step.id),
             before_prediction=(lambda step_id=step.id: self.before_prediction(step_id)) if self.before_prediction else None,
+            budget_notice=self._budget_notice if self.action_budget else None,
             **self._continuation(step.id),
         )) for step in batch]
         pending = set(tasks)
