@@ -165,6 +165,35 @@ class PlannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.model_requests, 1)
         self.assertEqual(len(calls), 1)
 
+    async def test_plan_cut_off_at_output_limit_is_retried_once_with_a_brevity_note(self):
+        data = {"steps": [step("verify")]}
+        calls = []
+
+        def model(messages, info):
+            calls.append(messages)
+            if len(calls) == 1:
+                return ModelResponse(parts=[], finish_reason="length")
+            return ModelResponse(parts=[ToolCallPart("propose_plan", data)])
+
+        result = await create_plan("verify", settings=self.settings, request_budget=5, model=FunctionModel(model))
+        self.assertIsNone(result.error)
+        self.assertEqual(len(calls), 2)
+        noted = lambda messages: any("cut off at the output token limit" in (getattr(m, "instructions", None) or "")
+                                     for m in messages)
+        self.assertFalse(noted(calls[0]))
+        self.assertTrue(noted(calls[1]))
+
+    async def test_plan_cut_off_twice_is_an_invalid_plan(self):
+        calls = []
+
+        def model(messages, info):
+            calls.append(messages)
+            return ModelResponse(parts=[], finish_reason="length")
+
+        result = await create_plan("verify", settings=self.settings, request_budget=5, model=FunctionModel(model))
+        self.assertEqual(result.error, "invalid_plan")
+        self.assertEqual(len(calls), 2)
+
     async def test_repeated_invalid_output_stops_after_two_corrections(self):
         calls = []
 
