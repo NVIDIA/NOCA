@@ -154,6 +154,15 @@ def output_truncated(error: BaseException) -> bool:
         isinstance(error, UnexpectedModelBehavior) and str(error).startswith("Model token limit"))
 
 
+def with_notice(messages: list[ModelMessage], notice: str) -> list[ModelMessage]:
+    """Messages for this request only, with `notice` added to the latest request. The run's own
+    history is not changed, so a notice that is sent on every request does not accumulate."""
+    history = list(messages)
+    if history and isinstance(history[-1], ModelRequest):
+        history[-1] = replace(history[-1], parts=[*history[-1].parts, UserPromptPart(notice)])
+    return history
+
+
 def truncation_retry_history(messages: list[ModelMessage]) -> list[ModelMessage]:
     """History to continue from after a cut-off response: drop the partial response and tell the
     model why, as part of the preceding request so requests and responses still alternate."""
@@ -331,9 +340,10 @@ class _RunHooks(AuditHooks):
         cancel: asyncio.Event | None,
         approval_required: Callable[[str, dict[str, Any]], bool],
         on_request=None, on_substep=None, substeps=0, substep_limit=400, audit=None, before_prediction=None,
-        retry: ModelRetryPolicy | None = None,
+        retry: ModelRetryPolicy | None = None, budget_notice=None,
     ):
         super().__init__(audit, retry=retry)
+        self.budget_notice = budget_notice
         self.on_substep = on_substep
         self.substeps = substeps
         self.turn = substeps
@@ -423,6 +433,8 @@ class _RunHooks(AuditHooks):
         self.turn = self.substeps - 1
         if self.compaction is not None:
             request_context = await self.compaction.before_model_request(ctx, request_context)
+        if self.budget_notice is not None and (notice := self.budget_notice()):
+            request_context = replace(request_context, messages=with_notice(request_context.messages, notice))
         return await super().before_model_request(ctx, request_context)
 
     async def before_tool_execute(self, ctx, *, call, tool_def, args):
@@ -643,6 +655,7 @@ async def execute_step(
     substep_limit: int | None = None,
     audit=None,
     before_prediction=None,
+    budget_notice=None,
 ) -> ExecutionResult:
     """Execute one step. Caller supplies reconciled history and an allocated budget.
 
@@ -696,7 +709,8 @@ async def execute_step(
         raise ValueError("substeps must not be negative")
     retry = ModelRetryPolicy.from_limits(settings.limits)
     hooks = _RunHooks(limit, workspace.resolve() / "artifacts", clients, cancel, approval_required,
-                      on_request, on_substep, substeps, substep_limit, audit, before_prediction, retry)
+                      on_request, on_substep, substeps, substep_limit, audit, before_prediction, retry,
+                      budget_notice)
     hooks.observations = list(observations or [])
     hooks.operation_ids = set(operation_ids or [])
     clients.operation_ids.update(hooks.operation_ids)
