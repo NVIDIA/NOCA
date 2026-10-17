@@ -204,7 +204,8 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         planned, notices = await self.run_with_action_budget(used=17, limit=20)
         budget = planned[0]["action_budget"]
         self.assertEqual((budget["used"], budget["limit"], budget["remaining"], budget["low"]), (17, 20, 3, True))
-        self.assertIn("save deliverables", budget["note"])
+        self.assertIn("Save deliverables", budget["note"])
+        self.assertNotIn("fewest", budget["note"])
         self.assertTrue(notices and all(len(n) == 1 for n in notices))
         self.assertIn("Only 2 of 20 actions remain", notices[0][0])
         self.assertIn("Save every deliverable now", notices[0][0])
