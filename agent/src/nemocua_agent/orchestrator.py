@@ -105,8 +105,8 @@ async def _settle_operations(clients, results):
 LOW_BUDGET_FRACTION = 0.15
 ACTION_BUDGET_NOTE = (
     "The host allows a limited number of actions (executor model requests) for the whole task; work "
-    "that is not finished and saved when they run out is lost. Plan the fewest steps that complete "
-    "every requirement, and save deliverables as soon as they are produced.")
+    "that is not finished and saved when they run out is lost. Save deliverables as soon as they "
+    "are produced.")
 LOW_BUDGET_NOTICE = (
     "Only {remaining} of {limit} actions remain for the whole task. Save every deliverable now in its "
     "required form and location. Do not start rework that removes or replaces saved work; finish "
