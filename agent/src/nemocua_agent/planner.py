@@ -22,7 +22,7 @@ from pydantic_ai.models import Model
 from .audit import AuditHooks, ModelRetryPolicy
 from .config import Settings
 from .mcp import server_summary
-from .executor import Profile, configured_model
+from .executor import Profile, configured_model, output_truncated
 from .skill_library import check_assignment
 
 Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")]
@@ -421,6 +421,11 @@ def _prompt(query, context, images=()):
     return [text, *attached] if attached else text
 
 
+PLANNER_TRUNCATION_NOTE = (
+    "\nYour previous answer was cut off at the output token limit. Answer concisely: keep step "
+    "instructions short and do not restate the request.")
+
+
 async def _propose(query, *, settings, request_budget, model, output_types, instructions, context, review=None,
                    on_request=None, audit=None, images=()):
     if not query.strip() or (request_budget is not None and (type(request_budget) is not int or request_budget < 0)):
@@ -430,10 +435,11 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
         return PlanningResult(None, "model_request_budget_exhausted", 0)
     hooks = _PlanningRequests(limit, on_request, audit, ModelRetryPolicy.from_limits(settings.limits))
 
-    async def run(selected: Model) -> PlanningResult:
+    async def run(selected: Model, note: str = "") -> PlanningResult:
         agent = Agent(
             selected,
-            instructions=instructions + f"\nUse at most {settings.limits.max_steps} steps." + server_summary(settings),
+            instructions=(instructions + f"\nUse at most {settings.limits.max_steps} steps." + server_summary(settings)
+                          + note),
             output_type=output_types,
             # Let the model correct typed output; never retry execution tools.
             retries={"output": 2, "tools": 0},
@@ -451,13 +457,24 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
             return PlanningResult(None, "plan_step_limit_exceeded", hooks.requests)
         return PlanningResult(result.output, None, hooks.requests)
 
+    async def run_recovering_truncation(selected: Model) -> PlanningResult:
+        try:
+            return await run(selected)
+        except UnexpectedModelBehavior as exc:
+            # A plan cut off at the output limit (often while reasoning) is retried once, asking
+            # for brevity, before it counts as an invalid plan.
+            if hooks.rejection or not output_truncated(exc):
+                raise
+            hooks.emit("planning_truncated_retry")
+            return await run(selected, PLANNER_TRUNCATION_NOTE)
+
     try:
         if model is not None:
-            return await run(model)
+            return await run_recovering_truncation(model)
         async with configured_model(
             settings.model_for("planner"), settings.limits.request_timeout_seconds
         ) as selected:
-            return await run(selected)
+            return await run_recovering_truncation(selected)
     except UsageLimitExceeded:
         error = "model_request_budget_exhausted"
     except UnexpectedModelBehavior:

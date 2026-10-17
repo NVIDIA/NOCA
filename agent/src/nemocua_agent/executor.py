@@ -10,7 +10,7 @@ import base64
 from contextlib import asynccontextmanager
 from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import mimetypes
 import platform
@@ -44,9 +44,11 @@ from pydantic_ai.messages import (
     RetryPromptPart,
     ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
 from pydantic_ai.capabilities import ProcessHistory
-from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, ToolRetryError, UnexpectedModelBehavior
+from pydantic_ai.exceptions import (IncompleteToolCall, ModelAPIError, ModelHTTPError, ToolRetryError,
+                                   UnexpectedModelBehavior)
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.providers.openai import OpenAIProvider
@@ -136,6 +138,57 @@ def needs_approval(tool: str, args: dict) -> bool:
     """Reads that cannot change the target never need approval. Browser reads still
     do: the first browser call starts a session, which opens a window on the target."""
     return tool == "browser" or not read_only_call(tool, args)
+
+
+OUTPUT_TRUNCATION_RETRIES = 2
+OUTPUT_TRUNCATION_NOTICE = (
+    "Your previous response was cut off at the output token limit before it was complete, so "
+    "nothing from it was executed. Continue the step. Keep each response short: write large "
+    "content such as files or scripts in several smaller tool calls (for example, create the file "
+    "and then append the remaining parts), and do not repeat work that already succeeded.")
+
+
+def output_truncated(error: BaseException) -> bool:
+    """A response cut off at the output token limit: an incomplete tool call, or nothing at all."""
+    return isinstance(error, IncompleteToolCall) or (
+        isinstance(error, UnexpectedModelBehavior) and str(error).startswith("Model token limit"))
+
+
+def truncation_retry_history(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """History to continue from after a cut-off response: drop the partial response and tell the
+    model why, as part of the preceding request so requests and responses still alternate."""
+    history = list(messages)
+    if history and isinstance(history[-1], ModelResponse) and history[-1].finish_reason == "length":
+        history.pop()
+    notice = UserPromptPart(OUTPUT_TRUNCATION_NOTICE)
+    if history and isinstance(history[-1], ModelRequest):
+        history[-1] = replace(history[-1], parts=[*history[-1].parts, notice])
+    else:
+        history.append(ModelRequest(parts=[notice]))
+    return history
+
+
+async def run_with_truncation_retries(run, messages: list[ModelMessage], emit,
+                                      retries: int = OUTPUT_TRUNCATION_RETRIES):
+    """Run the step agent; when a response is cut off at the output limit, continue the same step
+    with a notice instead of failing it. `run(history)` starts the run (history None) or continues
+    it from `history`. `messages` is the caller's captured list; it is kept up to date."""
+    attempt, history = 0, None
+    while True:
+        try:
+            if history is None:
+                return await run(None)
+            with capture_run_messages() as retried:
+                try:
+                    return await run(history)
+                finally:
+                    messages[:] = retried
+        except UnexpectedModelBehavior as exc:
+            if attempt >= retries or not output_truncated(exc):
+                raise
+            attempt += 1
+            history = truncation_retry_history(messages)
+            emit("output_truncated_retry", attempt=attempt)
 
 
 def _retries_exhausted(error: BaseException) -> bool:
@@ -835,8 +888,11 @@ async def execute_step(
         status, output, error, human, uncertain = "failed", None, None, None, None
         with capture_run_messages() as messages:
             try:
-                with agent.parallel_tool_call_execution_mode("sequential"):
-                    result = await agent.run(
+                async def run_agent(retry_history):
+                    if retry_history is not None:
+                        return await agent.run(None, message_history=retry_history, usage=usage,
+                                               usage_limits=UsageLimits(request_limit=limit))
+                    return await agent.run(
                         None
                         if deferred_results is not None
                         else f"Task context:\n{task_context}\n\nStep {step_id}:\n{instructions}",
@@ -845,6 +901,8 @@ async def execute_step(
                         usage=usage,
                         usage_limits=UsageLimits(request_limit=limit),
                     )
+                with agent.parallel_tool_call_execution_mode("sequential"):
+                    result = await run_with_truncation_retries(run_agent, messages, hooks.emit)
                 if isinstance(result.output, DeferredToolRequests):
                     status = "awaiting_input"
                     human = HumanRequest(

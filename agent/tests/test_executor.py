@@ -280,6 +280,40 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resumed.status, "completed", resumed.error)
                 self.assertEqual(self.requests, [])
 
+    async def test_cut_off_response_continues_the_step_with_a_notice(self):
+        calls, events = [], []
+
+        def model(messages, info):
+            calls.append(messages)
+            if len(calls) == 1:  # Truncated mid tool call: invalid JSON arguments.
+                return ModelResponse(parts=[ToolCallPart("terminate", '{"status": "comp', "cut")],
+                                     finish_reason="length")
+            if len(calls) == 2:  # The SDK's own correction attempt is cut off before any output.
+                return ModelResponse(parts=[], finish_reason="length")
+            return self.finish(messages)
+
+        result = await self.run_step(model, audit=events.append)
+        self.assertEqual((result.status, result.error), ("completed", None))
+        self.assertEqual(len(calls), 3)
+        # The continuation tells the model why and how to proceed, without replaying the partial call.
+        last = [part for message in calls[2] for part in message.parts]
+        self.assertTrue(any("cut off at the output token limit" in str(getattr(part, "content", "")) for part in last))
+        self.assertFalse(isinstance(calls[2][-1], ModelResponse) and calls[2][-1].finish_reason == "length")
+        self.assertEqual([e["attempt"] for e in events if e.get("event") == "output_truncated_retry"], [1])
+
+    async def test_repeated_cut_off_fails_the_step_after_bounded_retries(self):
+        calls, events = [], []
+
+        def model(messages, info):
+            calls.append(1)
+            return ModelResponse(parts=[ToolCallPart("terminate", '{"status": ', "cut")], finish_reason="length")
+
+        result = await self.run_step(model, audit=events.append)
+        self.assertEqual((result.status, result.error), ("failed", "execution_error"))
+        # Each try includes the SDK's one output correction; tries = 1 + OUTPUT_TRUNCATION_RETRIES.
+        self.assertEqual(len(calls), 6)
+        self.assertEqual([e["attempt"] for e in events if e.get("event") == "output_truncated_retry"], [1, 2])
+
     async def test_budget_counts_failed_model_attempt(self):
         def model(messages, info):
             raise RuntimeError("private provider details")
