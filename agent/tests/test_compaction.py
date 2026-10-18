@@ -379,6 +379,28 @@ class ExecutorCompactionTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(Path(path).is_file())
             self.assertTrue(any(Path(path).name in text for text in handoffs))
 
+    async def test_compaction_summary_never_uses_reasoning_effort(self):
+        self.settings.limits.context_compaction_fraction = .4
+        self.settings.model_for('terminal_use').context_window = 50000
+        self.settings.skills.enabled = False  # See compacting().
+        calls, summary_settings = [], []
+        def model(messages, info):
+            if 'Summarize the supplied older execution prefix' in (info.instructions or ''):
+                summary_settings.append(dict(info.model_settings or {}))
+                return ModelResponse(parts=[TextPart('Earlier tools checked state.')], finish_reason='stop')
+            calls.append(1)
+            if len(calls) < 10:
+                return ModelResponse(parts=[TextPart('old reasoning detail ' * 700),
+                    ToolCallPart('terminal', {'command': 'state'}, f'call-{len(calls)}')],
+                    usage=RequestUsage(input_tokens=estimated_tokens(messages, use_usage=False), output_tokens=5000))
+            return self.finish(messages)
+        result = await self.run_step(model)
+        self.assertEqual(result.status, 'completed', result.error)
+        self.assertTrue(summary_settings)
+        for settings in summary_settings:
+            self.assertIn('openai_reasoning_effort', settings)
+            self.assertIsNone(settings['openai_reasoning_effort'])
+
     def lineage_model(self, calls, *, turns, summary='Earlier tools checked state.', final=None, pause_at=None):
         """A model whose large turns force a compaction every few predictions."""
         def model(messages, info):

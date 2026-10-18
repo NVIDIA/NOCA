@@ -840,8 +840,11 @@ async def execute_step(
                         if audit else None, hooks.reserve_vision, retry, hooks.pause)],
                 ).run("Write a concise continuation summary of the preceding execution.",
                       message_history=as_plain_conversation(deepcopy(prefix)), usage=summary_usage,
-                      model_settings=({"max_tokens": model_settings.max_output_tokens}
-                                      if model_settings.max_output_tokens is not None else {}),
+                      # Summaries never think: reasoning would spend the output budget that the
+                      # handoff needs, and a cut-off summary disables compaction for the step.
+                      model_settings={"openai_reasoning_effort": None,
+                                      **({"max_tokens": model_settings.max_output_tokens}
+                                         if model_settings.max_output_tokens is not None else {})},
                       usage_limits=UsageLimits(request_limit=1))
                 if summary.response.finish_reason not in (None, "stop"):
                     raise CompactionError("context_compaction_failed")
