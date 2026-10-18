@@ -279,7 +279,13 @@ class ThresholdTests(unittest.TestCase):
 
 
 class ExecutorCompactionTests(unittest.IsolatedAsyncioTestCase):
-    asyncSetUp = executor.ExecutorTests.asyncSetUp
+    async def asyncSetUp(self):
+        await executor.ExecutorTests.asyncSetUp(self)
+        # These fake models report usage from every stored request's instructions, so a
+        # packaged skill catalog in them would push the small thresholds out of reach.
+        # Compaction behaviour does not depend on skills.
+        self.settings.skills.enabled = False
+
     run_step = executor.ExecutorTests.run_step
     finish = staticmethod(executor.ExecutorTests.finish)
 
