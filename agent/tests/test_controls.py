@@ -463,6 +463,7 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
             model.pop("api", None)
             model.pop("profile_model", None)
             model.pop("schema_compatibility", None)
+            model.pop("stream", None)
         expected = hashlib.sha256(json.dumps(historical, sort_keys=True).encode()).hexdigest()
         self.assertIn(expected, json.dumps(current["checkpoint"]))
         self.settings.models["default"].api = "responses"

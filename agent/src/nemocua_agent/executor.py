@@ -288,6 +288,21 @@ def backend_model_profile(identity: str | None) -> dict:
     return profile
 
 
+class StreamingChatModel(OpenAIChatModel):
+    """A chat model that streams each request and returns the assembled response.
+
+    Callers see an ordinary request. A gateway that cuts off long non-streamed requests (about
+    5.5 minutes on the NVIDIA gateway, which max-effort thinking can exceed) keeps a streamed
+    response open while tokens arrive.
+    """
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        async with self.request_stream(messages, model_settings, model_request_parameters) as stream:
+            async for _ in stream:
+                pass
+        return stream.get()
+
+
 @asynccontextmanager
 async def configured_model(settings: ModelSettings, timeout: float, *, transport=None):
     """Own and close the provider transport; SDK retries cannot hide budget usage."""
@@ -311,7 +326,7 @@ async def configured_model(settings: ModelSettings, timeout: float, *, transport
             model_settings["openai_reasoning_effort"] = settings.reasoning_effort
         if settings.temperature is not None:
             model_settings["temperature"] = settings.temperature
-        selected_type = OpenAIChatModel
+        selected_type = StreamingChatModel if settings.stream else OpenAIChatModel
         if settings.api == "responses":
             selected_type = OpenAIResponsesModel
             # Continuation remains in the local checkpoint, not provider storage.

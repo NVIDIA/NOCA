@@ -28,7 +28,7 @@ from pydantic_ai.models.function import FunctionModel
 from nemocua_agent.clients import ServiceClients
 from nemocua_agent.task_command import task_workspace
 from nemocua_agent.config import load_settings
-from nemocua_agent.executor import execute_step, configured_model, HumanRequest, Observation
+from nemocua_agent.executor import execute_step, configured_model, HumanRequest, Observation, StreamingChatModel
 from nemocua_agent.skill_library import skills_for
 from test_config import VALID
 
@@ -1177,6 +1177,40 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.model_requests, 2)
         self.assertEqual(result.usage.input_tokens, 6)
         self.assertEqual(len(self.requests), 1)
+
+    async def test_streaming_chat_model_assembles_streamed_tool_calls(self):
+        seen = []
+        def provider(request):
+            payload = json.loads(request.content)
+            seen.append(payload)
+            self.assertTrue(payload["stream"])
+            self.assertEqual(payload["reasoning_effort"], "high")
+            if len(seen) == 1:
+                name, args = "terminal", {"command": "run", "shell_command": "echo verified"}
+            else:
+                observation = next(json.loads(m["content"])["observation_id"] for m in reversed(payload["messages"])
+                                   if m["role"] == "tool")
+                name, args = "terminate", {"status": "completed", "conclusion": "Verified", "evidence": [observation]}
+            call = {"index": 0, "id": f"call-{len(seen)}", "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)}}
+            chunks = [
+                {"choices": [{"index": 0, "delta": {"role": "assistant", "tool_calls": [call]}, "finish_reason": None}]},
+                {"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                {"choices": [], "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}},
+            ]
+            body = "".join("data: " + json.dumps({"id": f"chunk-{len(seen)}", "object": "chat.completion.chunk",
+                                                  "created": 1, "model": "test", **chunk}) + "\n\n" for chunk in chunks)
+            return httpx2.Response(200, text=body + "data: [DONE]\n\n", headers={"content-type": "text/event-stream"})
+        config = self.settings.model_for("terminal_use").model_copy(
+            update={"stream": True, "reasoning_effort": "high", "max_output_tokens": 1024})
+        async with configured_model(config, 60, transport=httpx2.MockTransport(provider)) as model:
+            self.assertIsInstance(model, StreamingChatModel)
+            result = await execute_step(step_id="streamed", instructions="Verify output",
+                profile="terminal_use", settings=self.settings, clients=self.clients,
+                workspace=self.root, approval_required=lambda *args: False, model=model)
+        self.assertEqual(result.status, "completed", result.error)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(result.usage.input_tokens, 6)
 
     async def test_responses_reasoning_survives_alias_and_checkpoint_resume(self):
         for model_name, profile_model in (("gpt-5.6-sol", None),
