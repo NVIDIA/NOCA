@@ -71,6 +71,9 @@ class ModelSettings(SettingsModel):
     context_window: int | None = Field(default=None, gt=0)
     temperature: float | None = Field(default=None, ge=0, le=2)
     reasoning_effort: str | None = None
+    # Stream chat requests and assemble the response. Some gateways cut off a non-streamed request
+    # after a few minutes, which long thinking can exceed; a streamed response stays open.
+    stream: bool = False
 
     _url = field_validator("base_url")(http_url)
 
