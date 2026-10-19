@@ -194,6 +194,54 @@ class PlannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.error, "invalid_plan")
         self.assertEqual(len(calls), 2)
 
+    def max_effort_settings(self):
+        config = Path(self.temp.name) / "max.toml"
+        config.write_text(VALID + '[models.planner]\nmodel = "test-model"\nbase_url = "https://model.example/v1"\n'
+                          'api_key = "model-secret"\nreasoning_effort = "max"\n', encoding="utf-8")
+        return load_settings(config, environ={})
+
+    async def test_max_effort_plan_cut_off_is_retried_at_xhigh_then_high(self):
+        data = {"steps": [step("verify")]}
+        efforts, events = [], []
+
+        def model(messages, info):
+            efforts.append((info.model_settings or {}).get("openai_reasoning_effort"))
+            if len(efforts) < 3:
+                return ModelResponse(parts=[], finish_reason="length")
+            return ModelResponse(parts=[ToolCallPart("propose_plan", data)])
+
+        result = await create_plan("verify", settings=self.max_effort_settings(), request_budget=5,
+                                   model=FunctionModel(model), audit=events.append)
+        self.assertIsNone(result.error)
+        # The first call keeps the model's own effort; only the retries override it.
+        self.assertEqual(efforts, [None, "xhigh", "high"])
+        self.assertEqual([e.get("effort") for e in events if e["event"] == "planning_truncated_retry"],
+                         ["xhigh", "high"])
+
+    async def test_max_effort_plan_cut_off_at_every_effort_is_an_invalid_plan(self):
+        calls = []
+
+        def model(messages, info):
+            calls.append(messages)
+            return ModelResponse(parts=[], finish_reason="length")
+
+        result = await create_plan("verify", settings=self.max_effort_settings(), request_budget=5,
+                                   model=FunctionModel(model))
+        self.assertEqual(result.error, "invalid_plan")
+        self.assertEqual(len(calls), 3)
+
+    async def test_max_effort_plan_that_succeeds_needs_no_retry(self):
+        efforts = []
+
+        def model(messages, info):
+            efforts.append((info.model_settings or {}).get("openai_reasoning_effort"))
+            return ModelResponse(parts=[ToolCallPart("propose_plan", {"steps": [step("verify")]})])
+
+        result = await create_plan("verify", settings=self.max_effort_settings(), request_budget=5,
+                                   model=FunctionModel(model))
+        self.assertIsNone(result.error)
+        self.assertEqual(efforts, [None])
+
     async def test_repeated_invalid_output_stops_after_two_corrections(self):
         calls = []
 

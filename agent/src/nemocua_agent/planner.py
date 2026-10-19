@@ -20,7 +20,7 @@ from pydantic_ai.exceptions import ModelHTTPError, ModelRetry, UnexpectedModelBe
 from pydantic_ai.models import Model
 
 from .audit import AuditHooks, ModelRetryPolicy
-from .config import Settings
+from .config import ConfigurationError, Settings
 from .mcp import server_summary
 from .executor import Profile, configured_model, output_truncated
 from .skill_library import check_assignment
@@ -424,6 +424,10 @@ def _prompt(query, context, images=()):
 PLANNER_TRUNCATION_NOTE = (
     "\nYour previous answer was cut off at the output token limit. Answer concisely: keep step "
     "instructions short and do not restate the request.")
+# Adaptive thinking does not see max_tokens: at max effort a call can spend the whole output limit
+# reasoning and return nothing, and repeating it at the same effort often does the same. After such
+# a cut-off, retry at these lower efforts in turn; other efforts retry once unchanged.
+TRUNCATION_RETRY_EFFORTS = {"max": ("xhigh", "high"), "xhigh": ("high",)}
 
 
 async def _propose(query, *, settings, request_budget, model, output_types, instructions, context, review=None,
@@ -435,7 +439,7 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
         return PlanningResult(None, "model_request_budget_exhausted", 0)
     hooks = _PlanningRequests(limit, on_request, audit, ModelRetryPolicy.from_limits(settings.limits))
 
-    async def run(selected: Model, note: str = "") -> PlanningResult:
+    async def run(selected: Model, note: str = "", effort: str | None = None) -> PlanningResult:
         agent = Agent(
             selected,
             instructions=(instructions + f"\nUse at most {settings.limits.max_steps} steps." + server_summary(settings)
@@ -452,21 +456,32 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
                     hooks.rejection = reason
                     raise ModelRetry(f"Plan rejected ({reason}): {PLAN_CORRECTIONS.get(reason, 'revise the plan.')}")
                 return output
-        result = await agent.run(_prompt(query, context, images), usage_limits=UsageLimits(request_limit=limit))
+        result = await agent.run(_prompt(query, context, images), usage_limits=UsageLimits(request_limit=limit),
+                                 model_settings={"openai_reasoning_effort": effort} if effort else None)
         if isinstance(result.output, Plan) and len(result.output.steps) > settings.limits.max_steps:
             return PlanningResult(None, "plan_step_limit_exceeded", hooks.requests)
         return PlanningResult(result.output, None, hooks.requests)
 
     async def run_recovering_truncation(selected: Model) -> PlanningResult:
+        # A plan cut off at the output limit (often while reasoning) is retried, asking for brevity
+        # and at a lower effort where one is configured, before it counts as an invalid plan.
         try:
             return await run(selected)
         except UnexpectedModelBehavior as exc:
-            # A plan cut off at the output limit (often while reasoning) is retried once, asking
-            # for brevity, before it counts as an invalid plan.
             if hooks.rejection or not output_truncated(exc):
                 raise
-            hooks.emit("planning_truncated_retry")
-            return await run(selected, PLANNER_TRUNCATION_NOTE)
+        try:
+            configured = settings.model_for("planner").reasoning_effort
+        except ConfigurationError:  # An injected model needs no configured planner role.
+            configured = None
+        efforts = TRUNCATION_RETRY_EFFORTS.get(configured or "", (None,))
+        for index, effort in enumerate(efforts):
+            hooks.emit("planning_truncated_retry", **({"effort": effort} if effort else {}))
+            try:
+                return await run(selected, PLANNER_TRUNCATION_NOTE, effort)
+            except UnexpectedModelBehavior as exc:
+                if hooks.rejection or not output_truncated(exc) or index == len(efforts) - 1:
+                    raise
 
     try:
         if model is not None:
