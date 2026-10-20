@@ -214,6 +214,45 @@ class EffectAwareExecutorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e["status"] for e in events if e["event"] == "model_retry"], [503])
         self.assertNotIn("private body", str(events))
 
+    async def test_filtered_response_is_requested_again_within_bounds(self):
+        calls, events = [], []
+
+        def model(messages, info):
+            calls.append(1)
+            if len(calls) == 1:
+                return ModelResponse(parts=[], finish_reason="content_filter")
+            return self.finish(messages)
+
+        result = await self.run_step(model, audit=events.append)
+        self.assertEqual(result.status, "completed", result.error)
+        self.assertEqual(result.model_requests, 2)
+        self.assertEqual([e["error"] for e in events if e["event"] == "model_retry"], ["content_filter"])
+
+        calls.clear()
+
+        def always_filtered(messages, info):
+            calls.append(1)
+            return ModelResponse(parts=[], finish_reason="content_filter")
+
+        result = await self.run_step(always_filtered)
+        self.assertNotEqual(result.status, "completed")
+        self.assertEqual(len(calls), 3)  # The first request and two retries.
+
+    async def test_brief_auth_rejection_is_retried(self):
+        calls = []
+
+        def model(messages, info):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ModelHTTPError(401, "test", "private body")
+            return self.finish(messages)
+
+        with patch("nemocua_agent.executor.asyncio.sleep", new=AsyncMock()) as sleep:
+            result = await self.run_step(model)
+        self.assertEqual(result.status, "completed", result.error)
+        self.assertEqual(len(calls), 2)
+        self.assertGreaterEqual(sleep.await_args.args[0], 15)
+
     async def test_rejected_request_is_not_retried(self):
         calls = []
 
@@ -256,6 +295,12 @@ class RetryPolicyTests(unittest.TestCase):
         self.assertIsNone(policy.delay(unavailable, 3, 0))
         self.assertIsNone(policy.delay(unavailable, 1, 59.5))
         self.assertIsNone(policy.delay(ModelHTTPError(400, "test"), 1, 0))
+        # A 401 gets a couple of spaced-out retries, then fails.
+        policy = ModelRetryPolicy(retries=5, window_seconds=600)
+        self.assertGreaterEqual(policy.delay(ModelHTTPError(401, "test"), 1, 0), 15)
+        self.assertIsNotNone(policy.delay(ModelHTTPError(401, "test"), 2, 0))
+        self.assertIsNone(policy.delay(ModelHTTPError(401, "test"), 3, 0))
+        policy = ModelRetryPolicy(retries=2, window_seconds=60)
         self.assertIsNone(policy.delay(RuntimeError(), 1, 0))
         self.assertIsNotNone(policy.delay(TimeoutError(), 1, 0))
 
