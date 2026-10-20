@@ -21,6 +21,13 @@ from pydantic_ai.models.wrapper import WrapperModel
 
 # Provider statuses that describe a temporary condition, not a rejected request.
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})
+# A gateway sometimes rejects a valid key for a moment (401). Retry it a few times; a key that
+# is really invalid still fails within these few tries.
+AUTH_RETRIES = 2
+AUTH_RETRY_SECONDS = 15
+# A gateway content filter can block a response that a repeated request lets through. Retry the
+# same request a few times before letting the block fail the call.
+CONTENT_FILTER_RETRIES = 2
 
 
 def transient_model_error(error: Exception) -> bool:
@@ -47,9 +54,12 @@ class ModelRetryPolicy:
 
     def delay(self, error: Exception, retry: int, elapsed: float) -> float | None:
         """Seconds to wait before retry number `retry` (1-based), or None to give up."""
-        if retry > self.retries or not transient_model_error(error):
+        auth = isinstance(error, ModelHTTPError) and error.status_code == 401
+        if retry > self.retries or not (transient_model_error(error) or (auth and retry <= AUTH_RETRIES)):
             return None
         delay = min(self.max_delay_seconds, self.base_seconds * 2 ** (retry - 1)) * random.uniform(.5, 1)
+        if auth:
+            delay = max(delay, AUTH_RETRY_SECONDS)
         headers = getattr(error, "headers", None) or {}
         try:
             delay = max(delay, float(headers.get("retry-after", 0)))
@@ -187,10 +197,10 @@ class _RetryModel(WrapperModel):
         self.hooks = hooks
 
     async def request(self, messages, model_settings, model_request_parameters):
-        started, retry = time.monotonic(), 0
+        started, retry, filtered = time.monotonic(), 0, 0
         while True:
             try:
-                return await self.wrapped.request(messages, model_settings, model_request_parameters)
+                response = await self.wrapped.request(messages, model_settings, model_request_parameters)
             except Exception as error:
                 retry += 1
                 delay = self.hooks.retry_policy.delay(error, retry, time.monotonic() - started)
@@ -201,3 +211,12 @@ class _RetryModel(WrapperModel):
                                 status=getattr(error, "status_code", None), delay_seconds=round(delay, 2))
                 await self.hooks.pause(delay)
                 self.hooks.reserve_retry()
+                continue
+            if (response.finish_reason == "content_filter" and filtered < CONTENT_FILTER_RETRIES
+                    and time.monotonic() - started < self.hooks.retry_policy.window_seconds):
+                filtered += 1
+                self.hooks.emit("model_retry", attempt=filtered + 1, error="content_filter", status=None,
+                                delay_seconds=0)
+                self.hooks.reserve_retry()
+                continue
+            return response
