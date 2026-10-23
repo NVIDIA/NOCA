@@ -65,8 +65,11 @@ class ComputerInteraction:
         if not any(on_grid(action.get(key)) for action in actions for key in ("target", "from", "to")):
             return actions
         if state_id not in self.geometry:
-            raise ModelRetry("Take a screenshot first: points are read on the 0-"
-                             f"{scale} grid of that state's screenshot.")
+            # Accessibility states have no screenshot; their element bounds are desktop pixels.
+            raise ModelRetry(f"capture_px points are read on the 0-{scale} grid of a computer screenshot's "
+                             "state, and this state has none. To act on an element from an accessibility "
+                             "snapshot, act on its ref or click its bounds with desktop_px (bounds are "
+                             "desktop pixels); otherwise use the state_id of a computer screenshot.")
         width, height = self.geometry[state_id]
 
         def convert(target):

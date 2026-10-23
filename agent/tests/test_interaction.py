@@ -128,8 +128,14 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
         await self.clients.interaction.computer_action("state_unseen", [action])
         self.assertEqual(json.loads(self.requests[-1].content)["actions"][0]["target"]["point"]["x"], 10)
         self.grid_model()
-        with self.assertRaises(ModelRetry):
+        with self.assertRaises(ModelRetry) as caught:
             await self.clients.interaction.computer_action("state_unseen", [action])
+        # The refusal points at what works on an accessibility state, not only at a screenshot.
+        self.assertIn("desktop_px", str(caught.exception))
+        desktop = TypeAdapter(Action).validate_python(
+            {"action": "click", "target": {"point": {"space": "desktop_px", "x": 1805, "y": 43}}})
+        await self.clients.interaction.computer_action("snapshot_state", [desktop])
+        self.assertEqual(json.loads(self.requests[-1].content)["actions"][0]["target"]["point"]["x"], 1805)
         # Ref and focused targets have no screenshot points: they pass on any state, including
         # accessibility snapshot states, which carry no screenshot size.
         refs = [TypeAdapter(Action).validate_python(a) for a in (
