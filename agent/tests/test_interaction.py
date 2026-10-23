@@ -106,6 +106,21 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent[3]["target"]["point"], {"space": "desktop_px", "x": 40, "y": 30})
         self.assertEqual(sent[4]["target"], {"focused": True})
 
+    async def test_grid_model_fraction_answers_are_read_as_fractions(self):
+        self.grid_model()
+        self.response = screenshot()
+        self.response["data"]["state"]["geometry"] = {"image_width_px": 1920, "image_height_px": 1080}
+        await self.clients.interaction.computer()
+        self.response = {"ok": True, "request_id": "r", "warnings": [], "data": {"results": []}}
+        point = lambda x, y: {"point": {"space": "capture_px", "x": x, "y": y}}
+        actions = [TypeAdapter(Action).validate_python(a) for a in (
+            {"action": "click", "target": point(0.94, 0.04)},     # Minimise, top right, as a fraction
+            {"action": "click", "target": point(940, 40)},        # the same point on the grid
+            {"action": "click", "target": point(0.5, 700)})]      # mixed: grid, not fractions
+        await self.clients.interaction.computer_action("state_test", actions)
+        sent = [a["target"]["point"] for a in json.loads(self.requests[-1].content)["actions"]]
+        self.assertEqual([(p["x"], p["y"]) for p in sent], [(1805, 43), (1805, 43), (1, 756)])
+
     async def test_grid_model_needs_the_state_screenshot_and_pixel_models_are_unchanged(self):
         action = TypeAdapter(Action).validate_python(
             {"action": "click", "target": {"point": {"space": "capture_px", "x": 10, "y": 10}}})

@@ -18,6 +18,14 @@ from .clients import ServiceError, required
 from .interaction_models import Action
 
 
+def grid_unit(scale: int, *values: float) -> float:
+    """The unit a grid model's numbers are in. Nemotron VL answers on its 0-1000 grid, but with
+    decimal fields often as fractions of 1 (Minimise at the top right as 0.94, 0.04): when every
+    value is at most 1 they are fractions. Only a point within 1/scale of the top-left corner is
+    ambiguous, and nothing is clicked there on purpose."""
+    return 1.0 if scale > 1 and all(0 <= value <= 1 for value in values) else scale
+
+
 class ComputerInteraction:
     def __init__(self, clients):
         self.clients = clients
@@ -60,11 +68,13 @@ class ComputerInteraction:
                 spec = target.get(kind)
                 if isinstance(spec, dict) and spec.get("space") == "capture_px":
                     spec = dict(spec)
-                    spec["x"] = min(round(spec["x"] * width / scale), width - 1)
-                    spec["y"] = min(round(spec["y"] * height / scale), height - 1)
+                    unit = grid_unit(scale, spec["x"], spec["y"], *(
+                        (spec["width"], spec["height"]) if kind == "region" else ()))
+                    spec["x"] = min(round(spec["x"] * width / unit), width - 1)
+                    spec["y"] = min(round(spec["y"] * height / unit), height - 1)
                     if kind == "region":
-                        spec["width"] = max(1, round(spec["width"] * width / scale))
-                        spec["height"] = max(1, round(spec["height"] * height / scale))
+                        spec["width"] = max(1, round(spec["width"] * width / unit))
+                        spec["height"] = max(1, round(spec["height"] * height / unit))
                     target = {**target, kind: spec}
             return target
 

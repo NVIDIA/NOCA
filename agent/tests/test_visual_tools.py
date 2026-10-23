@@ -42,6 +42,12 @@ class VisualToolsTests(unittest.IsolatedAsyncioTestCase):
         full = await zoom('obs-1', 0, 0, 1000, 1000, 100)
         self.assertEqual(Image.open(BytesIO(base64.b64decode(full['screenshot']))).size, (100, 50))
 
+    async def test_grid_zoom_reads_fractions_too(self):
+        zoom, = visual_tools(self.observations, 1000)
+        result = await zoom('obs-1', 0.1, 0.1, 0.2, 0.3, 80)  # the same 20,10 40x30 pixel crop
+        self.assertEqual(Image.open(BytesIO(base64.b64decode(result['screenshot']))).size, (80, 60))
+        self.assertEqual(result['coordinate_mapping']['origin_x'], 100)
+
     async def test_zoom_bounds_missing_source_and_oversize(self):
         for args in [('missing',0,0,10,10,100), ('obs-1',190,0,20,10,100), ('obs-1',0,0,1,100,2048)]:
             with self.assertRaises(ModelRetry): await self.zoom(*args)

@@ -12,6 +12,8 @@ from PIL import Image
 from pydantic import Field
 from pydantic_ai import ModelRetry
 
+from .interaction import grid_unit
+
 
 def select_artifact(observation, index: int | None) -> tuple[int, str]:
     """One of an observation's images, in the order they were shown. An action batch
@@ -35,8 +37,8 @@ def visual_tools(observations, coordinate_scale=None):
 
     async def zoom_screenshot(
         observation_id: str,
-        x: Annotated[int, Field(ge=0)], y: Annotated[int, Field(ge=0)],
-        width: Annotated[int, Field(gt=0)], height: Annotated[int, Field(gt=0)],
+        x: Annotated[float, Field(ge=0)], y: Annotated[float, Field(ge=0)],
+        width: Annotated[float, Field(gt=0)], height: Annotated[float, Field(gt=0)],
         output_width: Annotated[int, Field(ge=1, le=2048)] = 1024,
         artifact_index: Annotated[int, Field(ge=0)] | None = None,
     ) -> dict:
@@ -55,7 +57,8 @@ def visual_tools(observations, coordinate_scale=None):
         with Image.open(path) as image:
             original_width, original_height = image.size
             if coordinate_scale is not None:
-                sx, sy = original_width / coordinate_scale, original_height / coordinate_scale
+                unit = grid_unit(coordinate_scale, x, y, width, height)
+                sx, sy = original_width / unit, original_height / unit
                 x, y = round(x * sx), round(y * sy)
                 width, height = max(1, round(width * sx)), max(1, round(height * sy))
                 # Rounding can overshoot the edge by a pixel; a region inside the grid stays in bounds.
@@ -63,6 +66,7 @@ def visual_tools(observations, coordinate_scale=None):
                     width -= 1
                 if y + height == original_height + 1:
                     height -= 1
+            x, y, width, height = round(x), round(y), round(width), round(height)
             if x + width > original_width or y + height > original_height:
                 raise ModelRetry(f'Crop exceeds the original {original_width}x{original_height} screenshot. Correct its bounds.')
             output_height = max(1, round(height * output_width / width))
@@ -72,7 +76,8 @@ def visual_tools(observations, coordinate_scale=None):
             buffer = BytesIO()
             crop.save(buffer, format='PNG')
         if coordinate_scale is not None:
-            gx, gy, gw, gh = grid
+            unit = grid_unit(coordinate_scale, *grid)
+            gx, gy, gw, gh = (value * coordinate_scale / unit for value in grid)
             return {'source_observation': observation_id, 'source_artifact_index': index,
                     'coordinate_mapping': {'origin_x': gx, 'origin_y': gy,
                                            'grid_units_per_crop_unit_x': gw / coordinate_scale,
