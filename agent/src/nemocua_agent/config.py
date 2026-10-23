@@ -340,6 +340,16 @@ class Settings(SettingsModel):
     transfer: TransferSettings = Field(default_factory=TransferSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     state_dir: Path = Field(default_factory=lambda: Path.home() / ".nemocua-agent")
+    # Executor tools left out of every step, by name: a deployment that denies them (an unattended
+    # benchmark without approvals) should not offer them. The environment takes a comma-separated list.
+    hidden_tools: frozenset[str] = frozenset()
+
+    @field_validator("hidden_tools", mode="before")
+    @classmethod
+    def _tool_names(cls, value):
+        if isinstance(value, str):
+            value = [name.strip() for name in value.split(",") if name.strip()]
+        return value
 
     def model_for(self, role: str) -> ModelSettings:
         if role not in ROLES:

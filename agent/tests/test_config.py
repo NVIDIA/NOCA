@@ -283,6 +283,17 @@ class ReviewConfigurationTests(unittest.TestCase):
                 load_settings(config, environ={
                     "NEMOCUA_AGENT_MODELS__COMPUTER_USE__SCHEMA_COMPATIBILITY": "universal"})
 
+    def test_hidden_tools_from_toml_list_or_comma_separated_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "config.toml"
+            config.write_text(VALID)
+            self.assertEqual(load_settings(config, environ={}).hidden_tools, frozenset())
+            settings = load_settings(config, environ={
+                "NEMOCUA_AGENT_HIDDEN_TOOLS": "local_command, transfer_artifact,,browser"})
+            self.assertEqual(settings.hidden_tools, {"local_command", "transfer_artifact", "browser"})
+            config.write_text('hidden_tools = ["local_file"]\n' + VALID)
+            self.assertEqual(load_settings(config, environ={}).hidden_tools, {"local_file"})
+
     def test_runtime_service_host_and_explicit_url_precedence(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.toml"

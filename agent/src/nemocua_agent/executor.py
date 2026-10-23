@@ -923,9 +923,11 @@ async def execute_step(
             instructions=(PROFILE_INSTRUCTIONS[profile] + (coordinate_grid_note(scale) if scale else "")
                           + assigned_instructions(assigned) + server_summary(settings)),
             toolsets=toolsets,
-            tools=[*profile_tools(profile, clients, workspace), inspect_image, step_details,
-                   recall_context,  # Existing archives remain usable when new compaction is disabled.
-                   *(visual_tools(hooks.observations, scale) if profile == "computer_use" else [])],
+            tools=[tool for tool in [
+                *profile_tools(profile, clients, workspace), inspect_image, step_details,
+                recall_context,  # Existing archives remain usable when new compaction is disabled.
+                *(visual_tools(hooks.observations, scale) if profile == "computer_use" else [])]
+                if tool.__name__ not in settings.hidden_tools],
             output_type=[
                 ToolOutput(terminate, name="terminate"),
                 ToolOutput(ask_user, name="ask_user"),

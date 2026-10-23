@@ -372,6 +372,18 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.observations, [])
                 self.assertEqual(self.requests, [])
 
+    async def test_hidden_tools_are_not_offered(self):
+        self.settings = self.settings.model_copy(update={"hidden_tools": frozenset({"transfer_artifact", "zoom_screenshot"})})
+
+        def model(messages, info):
+            names = {t.name for t in info.function_tools}
+            self.assertIn("computer_action", names)
+            self.assertFalse(names & {"transfer_artifact", "zoom_screenshot"})
+            return self.finish(messages)
+
+        result = await self.run_step(model, profile="computer_use")
+        self.assertEqual(result.status, "completed", result.error)
+
     async def pending_approval(self, calls):
         result = await self.run_step(
             lambda messages, info: ModelResponse(parts=calls),
