@@ -8,8 +8,24 @@ from __future__ import annotations
 from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
 
 
+def whole_string_pattern(pattern: str) -> str:
+    """The same constraint for decoders that match a pattern against the whole string.
+
+    JSON Schema searches for a pattern anywhere in the string, but some grammar-constrained
+    decoders (tool_choice="required" on Nemotron's serving stack) match the whole string, so
+    "\\S" (not blank) allowed exactly one character and every such field came back as "N". Padding
+    an unanchored side with [\\s\\S]* means the same under either reading.
+    """
+    start = "" if pattern.startswith("^") else r"^[\s\S]*"
+    end = "" if pattern.endswith("$") and not pattern.endswith(r"\$") else r"[\s\S]*$"
+    if not start and not end:
+        return pattern
+    return f"{start}(?:{pattern}){end}" if start and end else (
+        f"{start}(?:{pattern})" if start else f"(?:{pattern}){end}")
+
+
 class TaggedUnionJsonSchemaTransformer(OpenAIJsonSchemaTransformer):
-    """Adapt distinctly tagged unions without dropping validation constraints.
+    """Adapt distinctly tagged unions and string patterns without dropping validation constraints.
 
     The SDK owns schema traversal and its normal provider transformations. This
     additional compatibility mode retains references and array bounds; local
@@ -57,6 +73,9 @@ class TaggedUnionJsonSchemaTransformer(OpenAIJsonSchemaTransformer):
         return True
 
     def transform(self, schema):
+        pattern = schema.get("pattern")
+        if isinstance(pattern, str):
+            schema["pattern"] = whole_string_pattern(pattern)
         if self._distinct_tags(schema):
             schema["anyOf"] = schema.pop("oneOf")
         # Avoid overwriting an existing enum: both constraints must still hold.

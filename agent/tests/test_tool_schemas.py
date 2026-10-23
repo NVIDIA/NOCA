@@ -11,13 +11,26 @@ from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer
 
 from nemocua_agent.interaction import ComputerInteraction
 from nemocua_agent.planner import Plan, Assessment
-from nemocua_agent.tool_schemas import TaggedUnionJsonSchemaTransformer
+import re
+
+from nemocua_agent.planner import Clarification
+from nemocua_agent.tool_schemas import TaggedUnionJsonSchemaTransformer, whole_string_pattern
 
 
 class TaggedUnionSchemaTests(unittest.TestCase):
     @staticmethod
     def transform(schema):
         return TaggedUnionJsonSchemaTransformer(schema, strict=False).walk()
+
+    def test_patterns_mean_the_same_when_matched_against_the_whole_string(self):
+        # Nemotron's constrained decoding matched "\\S" against the whole string: one character.
+        question = self.transform(deepcopy(Clarification.model_json_schema()))["properties"]["question"]["pattern"]
+        for text, ok in (("Which city and dates?", True), ("a\nb", True), ("   ", False)):
+            self.assertEqual(bool(re.fullmatch(question, text)), ok, text)
+            self.assertEqual(bool(re.search(r"\S", text)), ok, text)
+        self.assertEqual(whole_string_pattern(r"^@e[1-9][0-9]*$"), r"^@e[1-9][0-9]*$")
+        self.assertTrue(re.fullmatch(whole_string_pattern("^abc"), "abc and more"))
+        self.assertFalse(re.fullmatch(whole_string_pattern("^abc"), "xabc"))
 
     def test_action_union_retains_bounds_references_and_local_validation(self):
         tool = Tool(ComputerInteraction(object()).computer_action)
@@ -46,7 +59,13 @@ class TaggedUnionSchemaTests(unittest.TestCase):
             with self.subTest(model=model.__name__):
                 schema = model.model_json_schema()
                 expected = OpenAIJsonSchemaTransformer(schema, strict=False).walk()
-                self.assertEqual(self.transform(schema), expected)
+
+                def whole(node):  # the only intended difference: whole-string patterns
+                    if isinstance(node, dict):
+                        return {k: whole_string_pattern(v) if k == "pattern" and isinstance(v, str)
+                                else whole(v) for k, v in node.items()}
+                    return [whole(v) for v in node] if isinstance(node, list) else node
+                self.assertEqual(self.transform(schema), whole(expected))
                 self.assertEqual(expected["properties"][field]["minItems"], 1)
 
     def test_property_names_and_literal_values_are_not_rewritten(self):
