@@ -130,6 +130,14 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
         self.grid_model()
         with self.assertRaises(ModelRetry):
             await self.clients.interaction.computer_action("state_unseen", [action])
+        # Ref and focused targets have no screenshot points: they pass on any state, including
+        # accessibility snapshot states, which carry no screenshot size.
+        refs = [TypeAdapter(Action).validate_python(a) for a in (
+            {"action": "press", "target": {"ref": "@e12"}},
+            {"action": "type_text", "target": {"focused": True}, "text": "hi"})]
+        await self.clients.interaction.computer_action("snapshot_state", refs)
+        sent = json.loads(self.requests[-1].content)["actions"]
+        self.assertEqual([a["target"] for a in sent], [{"ref": "@e12"}, {"focused": True}])
 
     async def test_expired_and_corrupt_artifacts_retain_transaction_facts(self):
         for status, body in ((404, b"expired"), (200, b"corrupt")):

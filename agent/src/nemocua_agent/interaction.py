@@ -56,6 +56,14 @@ class ComputerInteraction:
         scale = self.coordinate_scale
         if scale is None:
             return actions
+        # Only screenshot points need converting: ref, focused and desktop_px targets pass as they are,
+        # including on accessibility snapshot states, which carry no screenshot size.
+        def on_grid(target):
+            return isinstance(target, dict) and any(
+                isinstance(target.get(kind), dict) and target[kind].get("space") == "capture_px"
+                for kind in ("point", "region"))
+        if not any(on_grid(action.get(key)) for action in actions for key in ("target", "from", "to")):
+            return actions
         if state_id not in self.geometry:
             raise ModelRetry("Take a screenshot first: points are read on the 0-"
                              f"{scale} grid of that state's screenshot.")
