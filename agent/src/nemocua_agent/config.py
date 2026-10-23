@@ -78,6 +78,10 @@ class ModelSettings(SettingsModel):
     # image size or the instructions. With N set, the computer_use tools read screenshot points and
     # zoom regions on that grid and convert them to pixels. None means plain pixels.
     coordinate_scale: int | None = Field(default=None, gt=0)
+    # False asks the model for at most one tool call per reply. Nemotron 3.5 Super VL sometimes
+    # repeats one call until its output cap (1,168 identical waits in one reply); one call per reply
+    # ends that. None leaves the provider default (parallel calls allowed).
+    parallel_tool_calls: bool | None = None
 
     _url = field_validator("base_url")(http_url)
 

@@ -713,9 +713,10 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(seen[0].headers["X-Model-Id"], "routed")
         self.assertEqual(seen[0].headers["Authorization"], "Bearer model-secret")
         payload = json.loads(seen[0].content)
-        for key in ("max_completion_tokens", "temperature", "context_window"):
+        for key in ("max_completion_tokens", "temperature", "context_window", "parallel_tool_calls"):
             self.assertNotIn(key, payload)
-        settings = settings.model_copy(update={"max_output_tokens": 1024, "temperature": 0})
+        settings = settings.model_copy(update={"max_output_tokens": 1024, "temperature": 0,
+                                               "parallel_tool_calls": False})
         async with configured_model(
             settings, 60, transport=httpx2.MockTransport(provider)
         ) as model:
@@ -733,6 +734,7 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         payload = json.loads(seen[-1].content)
         self.assertEqual(payload["max_completion_tokens"], 1024)
         self.assertEqual(payload["temperature"], 0)
+        self.assertIs(payload["parallel_tool_calls"], False)
 
     async def test_configured_parser_is_attached_to_screenshot(self):
         self.settings.parser = self.settings.parser.model_copy(

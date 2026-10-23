@@ -339,6 +339,8 @@ async def configured_model(settings: ModelSettings, timeout: float, *, transport
             model_settings["openai_reasoning_effort"] = settings.reasoning_effort
         if settings.temperature is not None:
             model_settings["temperature"] = settings.temperature
+        if settings.parallel_tool_calls is not None:
+            model_settings["parallel_tool_calls"] = settings.parallel_tool_calls
         selected_type = StreamingChatModel if settings.stream else OpenAIChatModel
         if settings.api == "responses":
             selected_type = OpenAIResponsesModel
