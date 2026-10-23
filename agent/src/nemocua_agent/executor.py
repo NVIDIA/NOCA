@@ -61,7 +61,7 @@ from .model_compat import FlatActionSchema, needs_flat_actions
 from .compaction import (CompactionError, ExecutorCompaction, archive_lineage, as_plain_conversation, read_archive,
                          referenced_archives)
 from .clients import ServiceClients, ServiceError, model_headers, tls_context
-from .config import ModelSettings, Settings
+from .config import ConfigurationError, ModelSettings, Settings
 from .mcp import MCPConnectionError, mcp_tools, server_summary
 from .mcp_relay_protocol import RelayError
 from .interaction_models import Action
@@ -910,7 +910,12 @@ async def execute_step(
         # the rest of the profile's catalog stays loadable on demand.
         assigned = list(skills) if settings.skills.enabled else []
         toolsets, search_capabilities = mcp_tools(settings, on_event=hooks.emit)
-        scale = settings.model_for(profile).coordinate_scale if profile == "computer_use" else None
+        scale = None
+        if profile == "computer_use":
+            try:
+                scale = settings.model_for(profile).coordinate_scale
+            except ConfigurationError:  # a model given directly, without a models entry
+                scale = None
         agent = Agent(
             selected_model,
             instructions=(PROFILE_INSTRUCTIONS[profile] + (coordinate_grid_note(scale) if scale else "")
