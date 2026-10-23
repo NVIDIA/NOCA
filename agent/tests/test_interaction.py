@@ -76,6 +76,46 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requests[-1].url.path, "/artifacts/artifact_test")
         self.assertEqual((await self.clients.observe_computer())["screenshot"], PNG)
 
+    def grid_model(self, scale=1000):
+        role = self.settings.model_for("computer_use")
+        self.settings.models["computer_use"] = role.model_copy(update={"coordinate_scale": scale})
+
+    async def test_grid_model_points_become_screenshot_pixels(self):
+        self.grid_model()
+        self.response = screenshot()
+        self.response["data"]["state"]["geometry"] = {"image_width_px": 1920, "image_height_px": 1080}
+        await self.clients.interaction.computer()
+        self.response = {"ok": True, "request_id": "r", "warnings": [], "data": {
+            "transaction_id": "t", "base_state_id": "state_test", "results": []}}
+        point = lambda x, y, space="capture_px": {"point": {"space": space, "x": x, "y": y}}
+        actions = [TypeAdapter(Action).validate_python(a) for a in (
+            {"action": "click", "target": point(781.25, 833.33)},
+            {"action": "click", "target": {"region": {"space": "capture_px", "x": 500, "y": 500,
+                                                      "width": 100, "height": 50}}},
+            {"action": "drag", "from": point(0, 0), "to": point(1000, 1000)},
+            {"action": "click", "target": point(40, 30, "desktop_px")},
+            {"action": "type_text", "target": {"focused": True}, "text": "hi"})]
+        await self.clients.interaction.computer_action("state_test", actions)
+        sent = json.loads(self.requests[-1].content)["actions"]
+        self.assertEqual(sent[0]["target"]["point"], {"space": "capture_px", "x": 1500, "y": 900})
+        self.assertEqual({k: sent[1]["target"]["region"][k] for k in ("x", "y", "width", "height")},
+                         {"x": 960, "y": 540, "width": 192, "height": 54})
+        # The grid's far edge is the last pixel, never one past it.
+        self.assertEqual((sent[2]["from"]["point"]["x"], sent[2]["to"]["point"]["x"], sent[2]["to"]["point"]["y"]),
+                         (0, 1919, 1079))
+        self.assertEqual(sent[3]["target"]["point"], {"space": "desktop_px", "x": 40, "y": 30})
+        self.assertEqual(sent[4]["target"], {"focused": True})
+
+    async def test_grid_model_needs_the_state_screenshot_and_pixel_models_are_unchanged(self):
+        action = TypeAdapter(Action).validate_python(
+            {"action": "click", "target": {"point": {"space": "capture_px", "x": 10, "y": 10}}})
+        self.response = {"ok": True, "request_id": "r", "warnings": [], "data": {"results": []}}
+        await self.clients.interaction.computer_action("state_unseen", [action])
+        self.assertEqual(json.loads(self.requests[-1].content)["actions"][0]["target"]["point"]["x"], 10)
+        self.grid_model()
+        with self.assertRaises(ModelRetry):
+            await self.clients.interaction.computer_action("state_unseen", [action])
+
     async def test_expired_and_corrupt_artifacts_retain_transaction_facts(self):
         for status, body in ((404, b"expired"), (200, b"corrupt")):
             self.artifact_status, self.artifact = status, body

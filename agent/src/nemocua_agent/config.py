@@ -74,6 +74,10 @@ class ModelSettings(SettingsModel):
     # Stream chat requests and assemble the response. Some gateways cut off a non-streamed request
     # after a few minutes, which long thinking can exceed; a streamed response stays open.
     stream: bool = False
+    # Some vision models give image points on a fixed 0..N grid (Nemotron VL: 0-1000) whatever the
+    # image size or the instructions. With N set, the computer_use tools read screenshot points and
+    # zoom regions on that grid and convert them to pixels. None means plain pixels.
+    coordinate_scale: int | None = Field(default=None, gt=0)
 
     _url = field_validator("base_url")(http_url)
 

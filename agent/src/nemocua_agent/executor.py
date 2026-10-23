@@ -66,7 +66,7 @@ from .mcp import MCPConnectionError, mcp_tools, server_summary
 from .mcp_relay_protocol import RelayError
 from .interaction_models import Action
 from .visual_tools import select_artifact, visual_tools
-from .profiles import PROFILE_INSTRUCTIONS, profile_tools
+from .profiles import PROFILE_INSTRUCTIONS, coordinate_grid_note, profile_tools
 from .tool_schemas import TaggedUnionJsonSchemaTransformer
 
 Profile = Literal["computer_use", "browser_use", "terminal_use"]
@@ -910,13 +910,15 @@ async def execute_step(
         # the rest of the profile's catalog stays loadable on demand.
         assigned = list(skills) if settings.skills.enabled else []
         toolsets, search_capabilities = mcp_tools(settings, on_event=hooks.emit)
+        scale = settings.model_for(profile).coordinate_scale if profile == "computer_use" else None
         agent = Agent(
             selected_model,
-            instructions=PROFILE_INSTRUCTIONS[profile] + assigned_instructions(assigned) + server_summary(settings),
+            instructions=(PROFILE_INSTRUCTIONS[profile] + (coordinate_grid_note(scale) if scale else "")
+                          + assigned_instructions(assigned) + server_summary(settings)),
             toolsets=toolsets,
             tools=[*profile_tools(profile, clients, workspace), inspect_image, step_details,
                    recall_context,  # Existing archives remain usable when new compaction is disabled.
-                   *(visual_tools(hooks.observations) if profile == "computer_use" else [])],
+                   *(visual_tools(hooks.observations, scale) if profile == "computer_use" else [])],
             output_type=[
                 ToolOutput(terminate, name="terminate"),
                 ToolOutput(ask_user, name="ask_user"),

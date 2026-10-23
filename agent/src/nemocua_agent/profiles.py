@@ -69,6 +69,14 @@ Clipboard-read and unbounded key-down/up endpoints are unavailable.
 Use hold_key for a bounded key press and type_text for text entry.
 """
 
+def coordinate_grid_note(scale: int) -> str:
+    """For models that point on a fixed grid (coordinate_scale): how screenshot points are read."""
+    return (f"\n\nScreenshot points are read on a 0-{scale} grid: with space capture_px, x and y run from 0 "
+            f"at the left/top edge to {scale} at the right/bottom edge of the screenshot whatever its pixel "
+            f"size, and a region's width and height use the same grid. zoom_screenshot regions use this grid "
+            f"of the original screenshot too. Do not convert to pixels.")
+
+
 PROFILE_INSTRUCTIONS = {
     "computer_use": INTERACTION_INSTRUCTIONS,
     "browser_use": COMMON

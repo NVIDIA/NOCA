@@ -17,7 +17,7 @@ from pydantic_ai import ModelRetry
 
 from nemocua_agent.clients import ServiceClients
 from nemocua_agent.config import load_settings, TransferSettings
-from nemocua_agent.profiles import profile_tools
+from nemocua_agent.profiles import coordinate_grid_note, profile_tools
 from nemocua_agent.task_command import prepare_workspace
 from test_config import VALID
 
@@ -130,3 +130,11 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
         for field in ("host", "username", "password", "identity_file"):
             with self.subTest(field=field), self.assertRaises(ValidationError):
                 TransferSettings(**{field: "secret"})
+
+
+class CoordinateGridNoteTests(unittest.TestCase):
+    def test_note_names_the_grid_and_asks_not_to_convert(self):
+        note = coordinate_grid_note(1000)
+        self.assertIn("0-1000 grid", note)
+        self.assertIn("Do not convert to pixels", note)
+

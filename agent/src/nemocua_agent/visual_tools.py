@@ -24,7 +24,9 @@ def select_artifact(observation, index: int | None) -> tuple[int, str]:
     return chosen, observation.artifacts[chosen]
 
 
-def visual_tools(observations):
+def visual_tools(observations, coordinate_scale=None):
+    """Screenshot tools for computer_use steps. With coordinate_scale N, the model gives and reads
+    crop regions on the 0..N grid of the original screenshot instead of in pixels."""
     def source(identifier):
         observation = next((o for o in observations if o.id == identifier), None)
         if observation is None or not observation.artifacts:
@@ -49,8 +51,18 @@ def visual_tools(observations):
         if observation.tool == 'zoom_screenshot':
             raise ModelRetry('Crop the original screenshot observation, not an existing zoom.')
         index, path = select_artifact(observation, artifact_index)
+        grid = (x, y, width, height)
         with Image.open(path) as image:
             original_width, original_height = image.size
+            if coordinate_scale is not None:
+                sx, sy = original_width / coordinate_scale, original_height / coordinate_scale
+                x, y = round(x * sx), round(y * sy)
+                width, height = max(1, round(width * sx)), max(1, round(height * sy))
+                # Rounding can overshoot the edge by a pixel; a region inside the grid stays in bounds.
+                if x + width == original_width + 1:
+                    width -= 1
+                if y + height == original_height + 1:
+                    height -= 1
             if x + width > original_width or y + height > original_height:
                 raise ModelRetry(f'Crop exceeds the original {original_width}x{original_height} screenshot. Correct its bounds.')
             output_height = max(1, round(height * output_width / width))
@@ -59,6 +71,16 @@ def visual_tools(observations):
             crop = image.crop((x, y, x+width, y+height)).resize((output_width, output_height), Image.Resampling.LANCZOS)
             buffer = BytesIO()
             crop.save(buffer, format='PNG')
+        if coordinate_scale is not None:
+            gx, gy, gw, gh = grid
+            return {'source_observation': observation_id, 'source_artifact_index': index,
+                    'coordinate_mapping': {'origin_x': gx, 'origin_y': gy,
+                                           'grid_units_per_crop_unit_x': gw / coordinate_scale,
+                                           'grid_units_per_crop_unit_y': gh / coordinate_scale},
+                    'note': (f'Points in this crop are on its own 0-{coordinate_scale} grid. Original grid '
+                             'x = origin_x + crop_x * grid_units_per_crop_unit_x; y likewise. This is '
+                             'retained evidence, not a fresh state.'),
+                    'screenshot': base64.b64encode(buffer.getvalue()).decode('ascii')}
         return {'source_observation': observation_id, 'source_artifact_index': index,
                 'original_size': {'width': original_width, 'height': original_height},
                 'coordinate_mapping': {'origin_x': x, 'origin_y': y,

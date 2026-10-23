@@ -21,6 +21,55 @@ from .interaction_models import Action
 class ComputerInteraction:
     def __init__(self, clients):
         self.clients = clients
+        # Screenshot size per state, for models that point on a fixed grid (coordinate_scale).
+        self.geometry: dict[str, tuple[int, int]] = {}
+
+    @property
+    def coordinate_scale(self) -> int | None:
+        try:
+            return self.clients.settings.model_for("computer_use").coordinate_scale
+        except Exception:
+            return None
+
+    def _remember_geometry(self, data) -> None:
+        state = data.get("state") if isinstance(data, dict) else None
+        if not isinstance(state, dict):
+            return
+        state_id = (state.get("header") or {}).get("state_id")
+        geometry = state.get("geometry") or {}
+        width, height = geometry.get("image_width_px"), geometry.get("image_height_px")
+        if isinstance(state_id, str) and type(width) is int and type(height) is int:
+            self.geometry[state_id] = (width, height)
+            if len(self.geometry) > 256:
+                del self.geometry[next(iter(self.geometry))]
+
+    def _to_pixels(self, state_id: str, actions: list[dict]) -> list[dict]:
+        """Grid points (0..coordinate_scale) of the state's screenshot as capture pixels."""
+        scale = self.coordinate_scale
+        if scale is None:
+            return actions
+        if state_id not in self.geometry:
+            raise ModelRetry("Take a screenshot first: points are read on the 0-"
+                             f"{scale} grid of that state's screenshot.")
+        width, height = self.geometry[state_id]
+
+        def convert(target):
+            if not isinstance(target, dict):
+                return target
+            for kind in ("point", "region"):
+                spec = target.get(kind)
+                if isinstance(spec, dict) and spec.get("space") == "capture_px":
+                    spec = dict(spec)
+                    spec["x"] = min(round(spec["x"] * width / scale), width - 1)
+                    spec["y"] = min(round(spec["y"] * height / scale), height - 1)
+                    if kind == "region":
+                        spec["width"] = max(1, round(spec["width"] * width / scale))
+                        spec["height"] = max(1, round(spec["height"] * height / scale))
+                    target = {**target, kind: spec}
+            return target
+
+        return [{**action, **{key: convert(action[key]) for key in ("target", "from", "to") if key in action}}
+                for action in actions]
 
     async def _image(self, payload: dict) -> str:
         if payload.get("media_type") != "image/png":
@@ -85,6 +134,7 @@ class ComputerInteraction:
         )
         if envelope.get("ok") is not True or not isinstance(envelope.get("data"), dict):
             raise ServiceError("invalid_interaction_response", uncertain=mutating)
+        self._remember_geometry(envelope["data"])
         return await self._materialize(envelope)
 
     async def computer(
@@ -132,7 +182,8 @@ class ComputerInteraction:
         be reused only with the identical request, never for a different action.
         """
         required(state_id=state_id, actions=actions)
-        data = {"state_id": state_id, "actions": [a.model_dump(by_alias=True) for a in actions],
+        data = {"state_id": state_id,
+                "actions": self._to_pixels(state_id, [a.model_dump(by_alias=True) for a in actions]),
                 "deadline_ms": deadline_ms}
         if idempotency_key is not None:
             data["idempotency_key"] = idempotency_key
