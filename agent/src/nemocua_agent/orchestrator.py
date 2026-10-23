@@ -205,7 +205,10 @@ class Orchestrator:
         profiles = {s.profile for s in self.plan.steps} if self.plan else set()
         if "computer_use" in profiles:
             result = await self.clients.observe_computer()
-            screenshot_bytes(result.get("screenshot") or "")
+            # A tree-only computer service returns states without images; the target is bound
+            # to identity and geometry below either way.
+            if result.get("screenshot"):
+                screenshot_bytes(result["screenshot"])
             header = result.get("header")
             if not isinstance(header, dict) or not isinstance(header.get("state_id"), str) or not header["state_id"]:
                 raise ServiceError("invalid_computer_state")

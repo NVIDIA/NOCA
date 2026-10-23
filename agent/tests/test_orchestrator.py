@@ -1178,6 +1178,12 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
             self.clients.observe_computer.return_value = {**original, "header": header}
             with self.assertRaisesRegex(ServiceError, "invalid_computer_state"):
                 await runner._target_state()
+        # A tree-only service returns states without images: same target, same fingerprint.
+        self.clients.observe_computer.return_value = {k: v for k, v in fresh.items() if k != "screenshot"}
+        self.assertEqual(await runner._target_state(), baseline)
+        self.clients.observe_computer.return_value = {**fresh, "screenshot": "not-a-png"}
+        with self.assertRaisesRegex(ServiceError, "invalid_screenshot"):
+            await runner._target_state()
 
     async def test_target_fingerprint_ignores_pixel_changes_on_the_same_target(self):
         # Live desktops repaint clocks and cursors between reads; pixels are not identity.
