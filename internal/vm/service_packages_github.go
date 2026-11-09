@@ -90,12 +90,30 @@ func githubServiceReleaseForPlatform(release githubRelease, platform string) (gi
 	return githubServiceRelease{version: version, release: release}, archive && manifest
 }
 
+var errGitHubReleaseNotFound = errors.New("GitHub release not found")
+
 func (c *githubReleaseClient) resolveVersionRelease(ctx context.Context, version string) (githubRelease, error) {
 	baseURL, err := c.manager.releaseAPIURL()
 	if err != nil {
 		return githubRelease{}, err
 	}
-	releaseURL, err := url.JoinPath(baseURL, "tags", serviceReleaseTag(version))
+	var last error
+	// Retain existing service releases; new CLI releases carry controllers too.
+	for _, tag := range []string{serviceReleaseTag(version), "v" + strings.TrimPrefix(version, "v")} {
+		release, err := c.releaseAtTag(ctx, baseURL, tag)
+		if err == nil {
+			return release, nil
+		}
+		if !errors.Is(err, errGitHubReleaseNotFound) {
+			return githubRelease{}, err
+		}
+		last = err
+	}
+	return githubRelease{}, last
+}
+
+func (c *githubReleaseClient) releaseAtTag(ctx context.Context, baseURL, tag string) (githubRelease, error) {
+	releaseURL, err := url.JoinPath(baseURL, "tags", tag)
 	if err != nil {
 		return githubRelease{}, fmt.Errorf("build GitHub service release URL: %w", err)
 	}
@@ -104,10 +122,10 @@ func (c *githubReleaseClient) resolveVersionRelease(ctx context.Context, version
 		return githubRelease{}, err
 	}
 	if release.Draft {
-		return githubRelease{}, fmt.Errorf("GitHub service release %s is a draft", serviceReleaseTag(version))
+		return githubRelease{}, fmt.Errorf("GitHub service release %s is a draft", tag)
 	}
-	if release.TagName != serviceReleaseTag(version) {
-		return githubRelease{}, fmt.Errorf("GitHub service release tag %q does not match %s", release.TagName, serviceReleaseTag(version))
+	if release.TagName != tag {
+		return githubRelease{}, fmt.Errorf("GitHub service release tag %q does not match %s", release.TagName, tag)
 	}
 	return release, nil
 }
@@ -143,6 +161,9 @@ func (c *githubReleaseClient) fetchGitHubJSON(ctx context.Context, requestURL, o
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		statusErr := httpStatusError(operation, "", requestURL, resp.StatusCode, resp.Body)
+		if resp.StatusCode == http.StatusNotFound {
+			statusErr = fmt.Errorf("%w: %w", errGitHubReleaseNotFound, statusErr)
+		}
 		if isGitHubAuthenticationStatus(resp.StatusCode) && isGitHubAuthenticationURL(requestURL) && c.token == "" {
 			return fmt.Errorf("%w; if the repository is private, authenticate with `gh auth login` or set GH_TOKEN", statusErr)
 		}
@@ -286,10 +307,14 @@ func serviceReleaseTag(version string) string {
 
 func serviceVersionFromReleaseTag(tag string) (string, bool) {
 	tag = strings.TrimSpace(tag)
-	if !strings.HasPrefix(tag, serviceReleaseTagPrefix) {
+	prefix := serviceReleaseTagPrefix
+	if !strings.HasPrefix(tag, prefix) {
+		prefix = "v"
+	}
+	if !strings.HasPrefix(tag, prefix) {
 		return "", false
 	}
-	version := strings.TrimSpace(strings.TrimPrefix(tag, serviceReleaseTagPrefix))
+	version := strings.TrimSpace(strings.TrimPrefix(tag, prefix))
 	if version == "" || validateServicePackageVersion(version) != nil {
 		return "", false
 	}

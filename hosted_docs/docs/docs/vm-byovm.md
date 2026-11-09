@@ -48,7 +48,7 @@ On Linux, run `sudo -v` before registration if prompted for prerequisite-install
 | --- | --- |
 | Linux | An X11 session accessible to the controller user, with the correct `DISPLAY` and X authority. Wayland is unsupported. `vm create` provisions an Xfce desktop; BYOVM and local registration use an existing desktop. |
 | Windows | A logged-in interactive desktop for screenshot and input control. An SSH connection alone does not provide an interactive desktop. |
-| macOS | An unlocked Aqua login session. Grant Screen Recording and Accessibility to the installed `computer-interaction-service` in System Settings → Privacy & Security, then restart controllers. |
+| macOS | An unlocked Aqua login session. Grant Screen Recording and Accessibility to the installed computer controller (`computer_controller` in new packages) in System Settings → Privacy & Security, then restart controllers. |
 
 ### Browser installation
 
@@ -88,14 +88,14 @@ Browser settings belong to the target controller environment. Setting them only 
 
 For private releases, configure [GitHub release access](/docs/quickstart/access#github-releases) before provisioning. The CLI retries GitHub 401/403/404 responses using `GH_TOKEN`, `GITHUB_TOKEN`, or the active `gh auth` credential. GHCR image authentication is separate.
 
-The CLI resolves signed controller packages from [NVIDIA/NemoCUA Releases](https://github.com/NVIDIA/NemoCUA/releases), not from a package registry. Controller release tags use `services-v<version>` and are separate from CLI tags such as `vX.Y.Z`.
+The CLI resolves signed controller packages from [NVIDIA/NemoCUA Releases](https://github.com/NVIDIA/NemoCUA/releases), not from a package registry. Controller packages can use `services-v<version>` or CLI `v<version>` release tags. Archives are named `nemocua-controllers-<platform>-v<version>.tar.gz` for Linux/macOS or `.zip` for Windows, with a matching signed `.manifest.json`. Older `nemocua-services-*` archives are not selected by the current downloader.
 
-Pin a version with `--service-tag` on either `vm add` or `vm create`. Both `0.0.66-dev-v44` and `v0.0.66-dev-v44` select `services-v0.0.66-dev-v44`. With no version, or with `latest`, the CLI selects the newest compatible published controller release, including prereleases.
+Pin a version with `--service-tag` on either `vm add` or `vm create`, with or without a leading `v`. The CLI tries `services-v<version>` first, then `v<version>` only if the first tag returns HTTP 404. With no version, or with `latest`, it selects the newest compatible published release containing the required controller archive/manifest pair, including prereleases.
 
-For example, select the `services-v0.0.66-dev-v44` package when creating a local VM:
+For example, select a published controller version when creating a local VM:
 
 ```bash
-nemocua vm create --service-tag v0.0.66-dev-v44
+nemocua vm create --service-tag '<controller-version>'
 ```
 
 Use the same `--service-tag` option with `vm add` or `vm add local` when provisioning an existing target. Replace the example version with the published controller release you intend to deploy.

@@ -284,7 +284,7 @@ func (i RemoteServiceInstaller) prepareRemoteInstall(ctx context.Context, client
 		remoteInstallProgress(opts.Progress, "Uploading NeMoCUA services archive to %s", plan.remoteArchive)
 	}
 	if isMacOSServicePlatform(opts.Package.Platform) {
-		remoteInstallProgress(opts.Progress, "Grant Screen Recording and Accessibility to: %s/computer-interaction-service", plan.stageDir)
+		remoteInstallProgress(opts.Progress, "Grant Screen Recording and Accessibility to: %s/computer_controller (computer-interaction-service in older packages)", plan.stageDir)
 	}
 	if err := i.uploadArchiveWithProgress()(ctx, client, opts.Package.LocalPath, plan.remoteArchive, opts.Progress); err != nil {
 		return fmt.Errorf("upload archive to %s: %w", plan.remoteArchive, err)
@@ -954,7 +954,9 @@ while true; do
       "$stage/logs/chromium.log" \
       "$stage/logs/browser_use.log" \
       "$stage/logs/computer_use.log" \
-      "$stage/logs/terminal_use.log"; do
+      "$stage/logs/terminal_use.log" \
+      "$stage/logs/computer_controller.log" \
+      "$stage/logs/terminal_controller.log"; do
       if [ -f "$log" ]; then
         echo "===== tail: $log =====" >&2
         tail -n 80 "$log" >&2 || true

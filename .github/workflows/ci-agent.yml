@@ -9,10 +9,14 @@ on:
     paths:
       - agent/**
       - .github/workflows/ci-agent.yml
+      - .github/actions/build-agent-image/**
+      - .github/workflows/release.yml
   pull_request:
     paths:
       - agent/**
       - .github/workflows/ci-agent.yml
+      - .github/actions/build-agent-image/**
+      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
@@ -109,64 +113,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - name: Build and qualify the native image
+        uses: ./.github/actions/build-agent-image
         with:
-          python-version: '3.12'
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to the NVIDIA-managed base registry
-        uses: docker/login-action@v3
-        with:
-          registry: nvcr.io
-          username: $oauthtoken
-          password: ${{ secrets.NGC_API_KEY }}
-
-      - name: Build the native image
-        uses: docker/build-push-action@v6
-        with:
-          context: ./agent
-          platforms: linux/${{ matrix.arch }}
-          load: true
-          tags: nemocua-agent:ci
-          labels: org.opencontainers.image.revision=${{ github.sha }}
-          provenance: false
-          # APT repository changes do not invalidate Docker's RUN cache.
-          # Validate current packages and source delivery before merge too.
-          pull: true
-          no-cache-filters: build,runtime,source-bundle
-          cache-from: type=gha,scope=agent-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=agent-${{ matrix.arch }}
-
-      - name: Export the application wheel
-        uses: docker/build-push-action@v6
-        with:
-          context: ./agent
-          target: wheel
-          platforms: linux/${{ matrix.arch }}
-          outputs: type=local,dest=${{ runner.temp }}/agent-wheel
-          cache-from: type=gha,scope=agent-${{ matrix.arch }}
-
-      - name: Container tests
-        env:
-          NEMOCUA_CONTAINER_IMAGE: nemocua-agent:ci
-        run: |
-          wheels=("$RUNNER_TEMP"/agent-wheel/*.whl)
-          test "${#wheels[@]}" -eq 1
-          python scripts/check-licenses.py --wheel "${wheels[0]}"
-          export NEMOCUA_TEST_WHEEL="${wheels[0]}"
-          python -m unittest discover -s tests -p test_container.py -v
-
-      - name: Check source delivery and attribution
-        run: >-
-          docker run --rm --read-only --tmpfs /tmp --entrypoint python nemocua-agent:ci
-          /opt/nemocua/build-inputs/scripts/check-publishing.py
-          --bundle-dir /opt/nemocua/open-source
-
-      - name: Native runtime and installed package tests
-        run: |
-          tar -cf - tests | docker run --rm -i --init --read-only --tmpfs /tmp \
-            -e NEMOCUA_TEST_INSTALLED=1 --entrypoint /bin/bash nemocua-agent:ci -ec \
-            'mkdir /tmp/verification; tar -xf - -C /tmp/verification; cd /tmp/verification; python -B -m unittest discover -s tests -q'
+          arch: ${{ matrix.arch }}
+          image: nemocua-agent:ci
+          revision: ${{ github.sha }}
+          ngc-api-key: ${{ secrets.NGC_API_KEY }}

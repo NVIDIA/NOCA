@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Controllers CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - controllers/**
+      - .github/workflows/ci-controllers.yml
+      - .github/workflows/build-controllers.yml
+      - .github/workflows/release.yml
+  pull_request:
+    paths:
+      - controllers/**
+      - .github/workflows/ci-controllers.yml
+      - .github/workflows/build-controllers.yml
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controllers-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Controllers tests (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: windows-amd64
+            runner: windows-2025
+          - platform: macos
+            runner: macos-15
+    defaults:
+      run:
+        working-directory: controllers
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.12.7'
+      - name: Select OpenSSL 3 on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install openssl@3
+          openssl_bin="$(brew --prefix openssl@3)/bin"
+          "$openssl_bin/openssl" version
+          printf '%s\n' "$openssl_bin" >> "$GITHUB_PATH"
+      - name: Install locked runtime and test dependencies
+        run: uv pip install --system --require-hashes -r requirements-test.lock
+      - name: Check source licenses and import provenance
+        run: python scripts/check-licenses.py
+      - name: Controller and deployment tests
+        run: python -m unittest discover -s tests -p 'test*.py' -v
+      - name: Computer controller contract and adapter tests
+        run: python -m unittest discover -s computer_controller/tests -p 'test*.py' -v
+      - name: Verify the OpenAPI contract snapshot
+        run: python -m computer_controller.scripts.generate_openapi --check

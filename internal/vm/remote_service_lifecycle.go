@@ -324,6 +324,7 @@ inspect_service() {
   executable=$3
   live_path=$4
   ready_path=$5
+  executable=$(controller_executable "$executable")
   expected_path=$(readlink -f "$stage/$executable" 2>/dev/null || printf '%%s' "$stage/$executable")
   pids=$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null | sort -u || true)
   listening=false
@@ -388,7 +389,7 @@ fi
 printf 'NEMOCUA_STATE\t%%s\t%%s\n' "$state" "$diagnostic"
 printf '%%b' "$service_lines"
 `, linuxServiceDefinitionsScript(stageDir), processPath)
-	return shellCommandPrefix + shellQuote(script)
+	return shellCommandPrefix + shellQuote(posixControllerExecutableResolver+script)
 }
 
 func linuxServiceStopCommand(stageDir string) string {
@@ -402,6 +403,7 @@ fi
 assert_owned_listener() {
   port=$1
   executable=$2
+  executable=$(controller_executable "$executable")
   expected_path=$(readlink -f "$stage/$executable" 2>/dev/null || printf '%%s' "$stage/$executable")
   pids=$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null | sort -u || true)
   for pid in $pids; do
@@ -424,7 +426,7 @@ for proc_exe in /proc/[0-9]*/exe; do
   [ -e "$proc_exe" ] || continue
   actual_path=$(readlink -f "$proc_exe" 2>/dev/null || true)
   case "$actual_path" in
-    "$stage/computer-interaction-service"|"$stage/browser-use-service"|"$stage/terminal-use-service")
+    "$stage/computer-interaction-service"|"$stage/browser-use-service"|"$stage/terminal-use-service"|"$stage/computer_controller"|"$stage/browser_controller"|"$stage/terminal_controller")
       pid=${proc_exe#/proc/}; pid=${pid%%/*}
       owned_pids="$owned_pids $pid"
       ;;
@@ -446,7 +448,7 @@ if [ -n "$owned_pids" ]; then
   for pid in $remaining; do
     actual_path=$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)
     case "$actual_path" in
-      "$stage/computer-interaction-service"|"$stage/browser-use-service"|"$stage/terminal-use-service") kill -9 "$pid" 2>/dev/null || true ;;
+      "$stage/computer-interaction-service"|"$stage/browser-use-service"|"$stage/terminal-use-service"|"$stage/computer_controller"|"$stage/browser_controller"|"$stage/terminal_controller") kill -9 "$pid" 2>/dev/null || true ;;
     esac
   done
 fi
@@ -461,7 +463,7 @@ while true; do
   for pid in $owned_pids; do
     actual_path=$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)
     case "$actual_path" in
-      "$stage/computer-interaction-service"|"$stage/browser-use-service"|"$stage/terminal-use-service") remaining="$remaining $pid" ;;
+      "$stage/computer-interaction-service"|"$stage/browser-use-service"|"$stage/terminal-use-service"|"$stage/computer_controller"|"$stage/browser_controller"|"$stage/terminal_controller") remaining="$remaining $pid" ;;
     esac
   done
   [ -z "$occupied$remaining" ] && break
@@ -473,7 +475,7 @@ while true; do
 done
 printf 'NEMOCUA_SERVICES_STOPPED=true\n'
 `, shellQuote(stageDir))
-	return shellCommandPrefix + shellQuote(script)
+	return shellCommandPrefix + shellQuote(posixControllerExecutableResolver+script)
 }
 
 func linuxServiceLifecycleStartCommand(stageDir string) string {
@@ -531,6 +533,16 @@ $definitions = @(
     [ordered]@{ name = 'browser'; port = 8001; executable = 'browser-use-service.exe'; live_path = '/health'; ready_path = '/health' },
     [ordered]@{ name = 'terminal'; port = 8002; executable = 'terminal-use-service.exe'; live_path = '/health'; ready_path = '/health' }
 )
+foreach ($definition in $definitions) {
+    $controller = switch ($definition.name) {
+        'computer' { 'computer_controller.exe' }
+        'browser' { 'browser_controller.exe' }
+        'terminal' { 'terminal_controller.exe' }
+    }
+    if (Test-Path -LiteralPath (Join-Path $stageDir $controller) -PathType Leaf) {
+        $definition.executable = $controller
+    }
+}
 `, powershellSingleQuote(stageDir))
 }
 
@@ -679,20 +691,23 @@ stage=%s
 secure_unit="nemocua-services-$(printf '%%s' "$stage" | sha256sum | cut -c1-16).service"
 if [ -s "$stage/$secure_unit" ]; then test -s "$stage/service-tls/server-key.cred"; exit 0; fi
 for file in run_executables.sh computer-interaction-service browser-use-service terminal-use-service service-auth-token service-tls/ca.pem service-tls/server-cert.pem service-tls/server-key.pem; do
+ file=$(controller_executable "$file")
  [ -s "$stage/$file" ] || { echo "missing launch asset: $file" >&2; exit 1; }
 done`, shellQuote(stage))
-	command := shellCommandPrefix + shellQuote(script)
+	command := shellCommandPrefix + shellQuote(posixControllerExecutableResolver+script)
 	if isMacOSServicePlatform(platform) {
 		script += "\ntest -s " + shellQuote(stage+"/run_macos.sh") + "\nlaunchctl print gui/$(id -u) >/dev/null"
-		command = shellCommandPrefix + shellQuote(script)
+		command = shellCommandPrefix + shellQuote(posixControllerExecutableResolver+script)
 	}
 	if strings.TrimSpace(platform) == "windows" {
 		command = encodedPowerShellCommand(fmt.Sprintf(`$ErrorActionPreference = 'Stop'
-$stage = %s
-foreach ($file in 'run_executables.bat','computer-interaction-service.exe','browser-use-service.exe','terminal-use-service.exe','service-auth-token','service-tls/ca.pem','service-tls/server-cert.pem','service-tls/server-key.pem') {
+%s
+$stage = $stageDir
+$files = @('run_executables.bat','service-auth-token','service-tls/ca.pem','service-tls/server-cert.pem','service-tls/server-key.pem') + @($definitions | ForEach-Object { $_.executable })
+foreach ($file in $files) {
  $asset = Get-Item -LiteralPath (Join-Path $stage $file) -ErrorAction Stop
  if ($asset.Length -le 0) { throw ('missing launch asset: ' + $file) }
-}`, powershellSingleQuote(stage)))
+}`, windowsServiceDefinitionsScript(stage)))
 	}
 	out, err := i.runCommand()(ctx, client, command)
 	if err != nil {

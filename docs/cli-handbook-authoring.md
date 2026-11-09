@@ -2,9 +2,9 @@
 
 ## Source and integration
 
-- Implementation: `NVIDIA/NemoCUA` main at `b980509151d77a1ea6c02c4a3345ec2b85dd7765`.
-- Working branch: `docs/cli-handbook`; local content preparation only.
-- Presentation/explanation reference: PR #30 at `07328bc05bf3b30a0c380deea466ed66a8dd601e`, including its four follow-up commits after the initial reference `23c303b5d4a6cca29798a1dc5bf38740b122f645`. Its non-test Go implementation matches the selected main revision; the PR's reviewed content and diagrams were adapted to this handbook.
+- Implementation: `NVIDIA/NemoCUA` main at `d0aa9f45d1a60f9feee3283a6e2558e4cbd03354`.
+- Working branch: `docs/cli-handbook`.
+- Presentation/explanation reference: PR #30 at `07328bc05bf3b30a0c380deea466ed66a8dd601e`, including its four follow-up commits after the initial reference `23c303b5d4a6cca29798a1dc5bf38740b122f645`. The PR's reviewed content and diagrams were adapted to this handbook; CLI behavior follows the implementation revision above.
 - The default preview now uses Fern 5.168.0 and PR #30's layout/theme configuration. Docusaurus and its existing package versions remain for the static Pages publisher, which calls `build:static`. The added Fern dependency entries and notices match PR #30. Hosting cutover remains separate.
 - CLI, agent image, and signed controller package versions are independent. Source correspondence does not establish the contents of a previously deployed image or controller package.
 
@@ -62,3 +62,13 @@ PR #30's earlier history differs from the selected main revision in nine native-
 Agent behavior is checked against the selected source under `agent/src/nemocua_agent/`: `executor.py` and `orchestrator.py` for approvals/recovery, `config.py` and `compaction.py` for compaction thresholds, and `lite.py` for response/history bounds. This source check does not qualify a deployed agent image.
 
 All six documentation-related workflow files pass actionlint; Fern configuration/MDX/strict-link checks, the static build, `go test ./internal/ciconfig`, and the 119-command reference comparison also pass. Fern publishing, authenticated shared-theme access, published redirect history, GitHub secret configuration, and production environment protection are not exercised by local validation.
+
+## Main synchronization on 2026-11-09
+
+Merged main at `d0aa9f45d1a60f9feee3283a6e2558e4cbd03354`, including the controller source migration and native release builds. The merge applied without conflicts. PR #30 remained open at the previously integrated `07328bc05bf3b30a0c380deea466ed66a8dd601e`; no newer PR content was available at this sync.
+
+Updated controller archive names, release-tag lookup and fallback, release platform coverage, the macOS executable name, and source provenance to match the merged implementation. The CLI guide stays under Using NeMoCUA and the generated command catalogue stays under Reference. Controller source/build code and release workflow changes come from main.
+
+The reference renderer now normalizes home-relative flag defaults to `~`. Regeneration from the merged CLI covers 119 entries; a simulated CI home produces identical text, while a real default-path change still produces drift. Raw capture output remains unchanged.
+
+Documentation builds, audit, all six dependency regressions, actionlint, CLI compilation, and the reference check pass. Targeted browser checks verify the updated controller guide and requirements in both renderers at desktop and 390px widths. `internal/ciconfig` tests pass. The local `TestManagedSSHBaselineParsesWithOpenSSH` failure reproduces on unmodified main, including outside the sandbox; no SSH runtime or test changes are made for this documentation sync.

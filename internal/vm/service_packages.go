@@ -286,7 +286,7 @@ func serviceArchiveFileName(platform, version string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("nemocua-services-%s-v%s.%s", platform, version, ext), nil
+	return fmt.Sprintf("nemocua-controllers-%s-v%s.%s", platform, version, ext), nil
 }
 
 func serviceArchiveExtension(platform string) (string, error) {

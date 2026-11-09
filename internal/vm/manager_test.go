@@ -766,7 +766,7 @@ func TestManagerCreateEmitsDetailEventsForVerboseDiagnostics(t *testing.T) {
 		{Kind: CreateProgressDetail, Stage: CreateProgressStagePrepareCloudInit, Message: "cloud-init temp file: " + mp.launchCloudInitPath},
 		{Kind: CreateProgressDetail, Stage: CreateProgressStageDiscoverIP, Message: "resolved IP address: 192.168.64.8"},
 		{Kind: CreateProgressDetail, Stage: CreateProgressStageDeployServices, Message: "target platform detected: linux-x86_64"},
-		{Kind: CreateProgressDetail, Stage: CreateProgressStageDeployServices, Message: "NeMoCUA services package resolved: nemocua-services-linux-x86_64-v0.0.60.tar.gz"},
+		{Kind: CreateProgressDetail, Stage: CreateProgressStageDeployServices, Message: "NeMoCUA services package resolved: nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"},
 	}
 	for _, want := range wantDetails {
 		if !containsProgressEvent(details, want) {
@@ -1104,8 +1104,8 @@ func TestManagerAddBYOVMUsesProvidedAddressWithoutMultipass(t *testing.T) {
 		ref: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-linux-x86_64-v0.0.60.tar.gz"),
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"),
 		},
 	}
 	installer := &fakeServiceInstaller{}
@@ -1194,8 +1194,8 @@ func TestManagerAddBYOVMAllowsLatestServiceVersionWhenConfigMissing(t *testing.T
 		ref: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.61",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.61.tar.gz",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-linux-x86_64-v0.0.61.tar.gz"),
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.61.tar.gz",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-linux-x86_64-v0.0.61.tar.gz"),
 		},
 	}
 	installer := &fakeServiceInstaller{}
@@ -1247,8 +1247,8 @@ func TestManagerAddBYOVMPersistsServiceMetadata(t *testing.T) {
 			ref: ServicePackageRef{
 				Platform:  "windows",
 				Version:   "0.0.60",
-				FileName:  "nemocua-services-windows-v0.0.60.zip",
-				LocalPath: filepath.Join(t.TempDir(), "nemocua-services-windows-v0.0.60.zip"),
+				FileName:  "nemocua-controllers-windows-v0.0.60.zip",
+				LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-windows-v0.0.60.zip"),
 			},
 		},
 		ServiceInstaller: &fakeServiceInstaller{},
@@ -1297,8 +1297,8 @@ func TestManagerAddBYOVMDoesNotRequireWindowsPythonPromptBeforeInstall(t *testin
 		ref: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-windows-v0.0.60.zip",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-windows-v0.0.60.zip"),
+			FileName:  "nemocua-controllers-windows-v0.0.60.zip",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-windows-v0.0.60.zip"),
 		},
 	}
 	installer := &fakeServiceInstaller{}
@@ -1354,8 +1354,8 @@ func TestManagerAddBYOVMDeploysServicesAndPersistsRecord(t *testing.T) {
 		ref: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-windows-v0.0.60.zip",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-windows-v0.0.60.zip"),
+			FileName:  "nemocua-controllers-windows-v0.0.60.zip",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-windows-v0.0.60.zip"),
 		},
 	}
 	installer := &fakeServiceInstaller{}
@@ -1424,8 +1424,8 @@ func TestManagerAddBYOVMRefreshesServiceAuthWhenPortsAlreadyActive(t *testing.T)
 		ref: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-linux-x86_64-v0.0.60.tar.gz"),
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"),
 		},
 	}
 	installer := &fakeServiceInstaller{}
@@ -1520,8 +1520,8 @@ func TestManagerAddBYOVMDeploysServicesWhenPortsAreInactive(t *testing.T) {
 		ref: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-linux-x86_64-v0.0.60.tar.gz"),
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"),
 		},
 	}
 	installer := &fakeServiceInstaller{}
@@ -1630,8 +1630,8 @@ func TestManagerAddBYOVMReportsVerboseProgress(t *testing.T) {
 		ref: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-linux-x86_64-v0.0.60.tar.gz"),
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"),
 		},
 	}
 	manager := &Manager{
@@ -1668,7 +1668,7 @@ func TestManagerAddBYOVMReportsVerboseProgress(t *testing.T) {
 		"[2/5] Detecting target platform over SSH",
 		"[OK] Target platform detected: linux-x86_64",
 		"[3/5] Resolving NeMoCUA services package (platform=linux-x86_64, version=0.0.60)",
-		"[OK] NeMoCUA services package resolved: nemocua-services-linux-x86_64-v0.0.60.tar.gz",
+		"[OK] NeMoCUA services package resolved: nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
 		"[4/5] Installing NeMoCUA services package on 10.0.0.50:22",
 		"[OK] NeMoCUA services package installed",
 		"[5/5] Registering VM linux-host",
@@ -1686,8 +1686,8 @@ func TestManagerAddBYOVMPassesRequestedServiceVersionToPackages(t *testing.T) {
 		ref: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.77",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.77.tar.gz",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-linux-x86_64-v0.0.77.tar.gz"),
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.77.tar.gz",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-linux-x86_64-v0.0.77.tar.gz"),
 		},
 	}
 	manager := &Manager{
@@ -1718,7 +1718,7 @@ func TestManagerAddBYOVMPassesRequestedServiceVersionToPackages(t *testing.T) {
 
 func TestManagerAddBYOVMReportsPackageAndInstallerProgress(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "vms.yaml"))
-	packagePath := filepath.Join(t.TempDir(), "nemocua-services-windows-v0.0.60.zip")
+	packagePath := filepath.Join(t.TempDir(), "nemocua-controllers-windows-v0.0.60.zip")
 	manager := &Manager{
 		Store:            store,
 		Validator:        &fakeValidator{},
@@ -1727,12 +1727,12 @@ func TestManagerAddBYOVMReportsPackageAndInstallerProgress(t *testing.T) {
 			ref: ServicePackageRef{
 				Platform:  "windows",
 				Version:   "0.0.60",
-				FileName:  "nemocua-services-windows-v0.0.60.zip",
+				FileName:  "nemocua-controllers-windows-v0.0.60.zip",
 				LocalPath: packagePath,
 			},
 			progressMessages: []string{
 				"Using service package cache: /tmp/cache",
-				"Downloading NeMoCUA services package: nemocua-services-windows-v0.0.60.zip",
+				"Downloading NeMoCUA services package: nemocua-controllers-windows-v0.0.60.zip",
 			},
 		},
 		ServiceInstaller: &fakeServiceInstaller{
@@ -1761,7 +1761,7 @@ func TestManagerAddBYOVMReportsPackageAndInstallerProgress(t *testing.T) {
 	}
 	for _, want := range []string{
 		"  - Using service package cache: /tmp/cache",
-		"  - Downloading NeMoCUA services package: nemocua-services-windows-v0.0.60.zip",
+		"  - Downloading NeMoCUA services package: nemocua-controllers-windows-v0.0.60.zip",
 		"  - Starting NeMoCUA services",
 	} {
 		if !containsString(progress, want) {
@@ -1772,7 +1772,7 @@ func TestManagerAddBYOVMReportsPackageAndInstallerProgress(t *testing.T) {
 
 func TestManagerAddBYOVMReportsVerboseDetailProgress(t *testing.T) {
 	store := NewFileStore(filepath.Join(t.TempDir(), "vms.yaml"))
-	packagePath := filepath.Join(t.TempDir(), "nemocua-services-linux-x86_64-v0.0.60.tar.gz")
+	packagePath := filepath.Join(t.TempDir(), "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz")
 	manager := &Manager{
 		Store:            store,
 		Validator:        &fakeValidator{},
@@ -1781,7 +1781,7 @@ func TestManagerAddBYOVMReportsVerboseDetailProgress(t *testing.T) {
 			ref: ServicePackageRef{
 				Platform:  "linux-x86_64",
 				Version:   "0.0.60",
-				FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
+				FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
 				LocalPath: packagePath,
 			},
 		},
@@ -1810,7 +1810,7 @@ func TestManagerAddBYOVMReportsVerboseDetailProgress(t *testing.T) {
 		"  [detail] Requested NeMoCUA services version: 0.0.60",
 		"  [detail] Resolved NeMoCUA services version: 0.0.60",
 		"  [detail] NeMoCUA services package cache path: " + packagePath,
-		"  [detail] Installing package nemocua-services-linux-x86_64-v0.0.60.tar.gz from " + packagePath,
+		"  [detail] Installing package nemocua-controllers-linux-x86_64-v0.0.60.tar.gz from " + packagePath,
 	} {
 		if !containsString(progress, want) {
 			t.Fatalf("progress = %#v, want %q", progress, want)
@@ -1829,8 +1829,8 @@ func TestManagerAddBYOVMDoesNotPersistWhenServiceInstallFails(t *testing.T) {
 			ref: ServicePackageRef{
 				Platform:  "linux-x86_64",
 				Version:   "0.0.60",
-				FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
-				LocalPath: filepath.Join(t.TempDir(), "nemocua-services-linux-x86_64-v0.0.60.tar.gz"),
+				FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
+				LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"),
 			},
 		},
 		ServiceInstaller: &fakeServiceInstaller{err: errors.New("install failed")},
@@ -2691,8 +2691,8 @@ func configureCreateServiceDeployment(t *testing.T, manager *Manager, platform s
 		ref: ServicePackageRef{
 			Platform:  platform,
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-" + platform + "-v0.0.60.tar.gz",
-			LocalPath: filepath.Join(t.TempDir(), "nemocua-services-"+platform+"-v0.0.60.tar.gz"),
+			FileName:  "nemocua-controllers-" + platform + "-v0.0.60.tar.gz",
+			LocalPath: filepath.Join(t.TempDir(), "nemocua-controllers-"+platform+"-v0.0.60.tar.gz"),
 		},
 	}
 	installer := &fakeServiceInstaller{}

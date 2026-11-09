@@ -32,7 +32,8 @@ configuration is removed on success and failure.
 The default signature repository is `<image-repository>/signatures`, as in the
 agent signing job.
 
-The agent release job signs the GHCR copy with this same key and stores its
+The GitHub CLI release workflow builds native AMD64 and ARM64 images, signs
+both platform manifests and the multi-platform index with this same key, and stores its
 signatures in the GHCR `signatures` repository. `NEMOCUA_AGENT_SIGNATURE_REPOSITORY` can select another private
 signature repository. It does not change the trusted key or disable verification.
 

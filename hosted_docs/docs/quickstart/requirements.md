@@ -58,6 +58,8 @@ The current private signing format is tested with Cosign v3.1.3. Cached images s
 | Windows | Logged-in interactive desktop; SSH alone is insufficient |
 | macOS | Unlocked Aqua session and Screen Recording/Accessibility permissions for the installed computer controller |
 
+The controller release workflow builds Linux AMD64, Linux ARM64, Windows AMD64, and macOS ARM64 packages. Select a controller package matching the target; the operator CLI has its own platform and architecture selection.
+
 Remote registration currently uses SSH password authentication. Local registration provisions controllers without SSH and does not establish SFTP transport. BYOVM/local registration uses an existing desktop; it does not install a noVNC desktop server. See [Target machines](/docs/docs/vm-byovm).
 
 ## Model capability

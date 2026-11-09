@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Stage native service binaries, helpers, and available third-party notices.
+
+This command does not sign or publish packages. Environment notices are evidence
+for release review, not a claim that every build dependency is embedded.
+"""
+
+import argparse
+import csv
+import hashlib
+import importlib.metadata
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+LEGAL = re.compile(r"^(license|licence|copying|copyright|notice|authors|patents)([._-].*)?$", re.I)
+BINARIES = ("browser_controller", "computer_controller", "terminal_controller")
+HELPERS = {
+    "linux": ("run_executables.sh", "nemocua-host-setup.sh", "browser_controller/launch-persistent-chromium.sh"),
+    "windows": ("run_executables.bat", "install-nemocua-chromium.ps1"),
+    "macos": ("run_executables.sh", "run_macos.sh"),
+}
+
+
+def collect_notices(output):
+    entries = []
+    records = []
+    text = ["NeMoCUA Controllers third-party attribution\n",
+            "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.\n",
+            "Scope: available build-environment notices, not a complete binary SBOM.\n",
+            "Review incorporated components, native libraries and source delivery before release.\n\n"]
+    for dist in sorted(importlib.metadata.distributions(), key=lambda d: d.metadata["Name"].lower()):
+        name = dist.metadata["Name"]
+        version = dist.version
+        expression = dist.metadata.get("License-Expression") or dist.metadata.get("License") or ""
+        if not expression or len(expression) > 200 or "\n" in expression:
+            expression = "; ".join(v.removeprefix("License :: ") for v in dist.metadata.get_all("Classifier", []) if v.startswith("License :: "))
+        files = []
+        for item in dist.files or []:
+            parts = Path(str(item)).parts
+            if not (LEGAL.match(Path(str(item)).name) or any(p.lower() in ("licenses", "licences") for p in parts)):
+                continue
+            source = Path(dist.locate_file(item))
+            if not source.is_file():
+                continue
+            # Use a safe local layout even when wheel RECORD paths contain ../.
+            safe_name = re.sub(r"[^A-Za-z0-9_.@-]", "_", name + "@" + version)
+            relative = Path("third_party/licenses") / safe_name / str(item).replace("..", "_parent_").lstrip("/\\")
+            target = output / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            data = source.read_bytes()
+            target.write_bytes(data)
+            files.append(str(relative))
+            records.append({"package": name, "version": version, "path": str(relative),
+                            "sha256": hashlib.sha256(data).hexdigest()})
+            text.extend([f"\n{'=' * 72}\n{name} {version}: {item}\n{'=' * 72}\n",
+                         data.decode("utf-8", errors="replace"), "\n"])
+        entries.append({"Package": name, "Version": version, "LicenseDeclaration": expression or "Review required: no license declaration",
+                        "LicenseFileLocation": "; ".join(files), "Scope": "Build environment; runtime presence and full source delivery need release review"})
+    directory = output / "third_party"
+    directory.mkdir(exist_ok=True)
+    with (directory / "SUMMARY.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(entries[0]) if entries else [], lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(entries)
+    (directory / "LICENSE_SOURCES.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+    (output / "THIRD-PARTY.txt").write_text("".join(text), encoding="utf-8")
+
+
+def stage(platform, output):
+    output = output.resolve()
+    if output.exists() and any(output.iterdir()):
+        raise ValueError(f"Use an empty staging directory: {output}")
+    output.mkdir(parents=True, exist_ok=True)
+    suffix = ".exe" if platform == "windows" else ""
+    for name in BINARIES:
+        shutil.copy2(ROOT / "dist" / (name + suffix), output / (name + suffix))
+    for name in (*HELPERS[platform], "service-transport.json", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy2(ROOT / name, output / Path(name).name)
+    collect_notices(output)
+    subprocess.run([sys.executable, str(ROOT / "scripts/verify_service_artifacts.py"), str(output)], check=True)
+    print(f"Staged {platform} services with available notices: {output}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", choices=tuple(HELPERS), required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    stage(args.platform, args.output)
+
+
+if __name__ == "__main__":
+    main()

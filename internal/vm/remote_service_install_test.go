@@ -58,7 +58,7 @@ func TestRemoteServiceInstallerInstallLinuxRunsTarAndLauncher(t *testing.T) {
 		Package: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 	})
@@ -73,7 +73,7 @@ func assertLinuxServiceInstall(t *testing.T, commands []string, uploadedLocalPat
 	if uploadedLocalPath != "/tmp/archive.tgz" {
 		t.Fatalf("uploadedLocalPath = %q, want /tmp/archive.tgz", uploadedLocalPath)
 	}
-	if !strings.Contains(uploadedRemotePath, "nemocua-services-linux-x86_64-v0.0.60.tar.gz") {
+	if !strings.Contains(uploadedRemotePath, "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz") {
 		t.Fatalf("uploadedRemotePath = %q, want archive name", uploadedRemotePath)
 	}
 	if !containsCommand(commands, "sudo install -d") ||
@@ -295,7 +295,7 @@ func TestRemoteServiceInstallerInstallReportsLinuxHostSetupOutput(t *testing.T) 
 		Package: ServicePackageRef{
 			Platform:  "linux-arm64",
 			Version:   "0.0.63",
-			FileName:  "nemocua-services-linux-arm64-v0.0.63.tar.gz",
+			FileName:  "nemocua-controllers-linux-arm64-v0.0.63.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 	})
@@ -344,7 +344,7 @@ func TestRemoteServiceInstallerInstallReportsLinuxLaunchOutput(t *testing.T) {
 		Package: ServicePackageRef{
 			Platform:  "linux-arm64",
 			Version:   "0.0.63",
-			FileName:  "nemocua-services-linux-arm64-v0.0.63.tar.gz",
+			FileName:  "nemocua-controllers-linux-arm64-v0.0.63.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 	})
@@ -643,7 +643,7 @@ func TestRemoteServiceInstallerInstallLinuxSkipsPythonSetupForExecutablePackage(
 		Package: ServicePackageRef{
 			Platform:  "linux-arm64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-arm64-v0.0.60.tar.gz",
+			FileName:  "nemocua-controllers-linux-arm64-v0.0.60.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 		Progress: func(message string) {
@@ -736,7 +736,7 @@ func installWindowsBatchLauncher(t *testing.T) ([]string, string) {
 		Package: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-windows-v0.0.60.zip",
+			FileName:  "nemocua-controllers-windows-v0.0.60.zip",
 			LocalPath: `C:\Temp\archive.zip`,
 		},
 		WindowsPythonPath: `C:\Python312\python.exe`,
@@ -749,7 +749,7 @@ func installWindowsBatchLauncher(t *testing.T) ([]string, string) {
 
 func assertWindowsPackageStaging(t *testing.T, commands []string, uploadedRemotePath string) {
 	t.Helper()
-	if uploadedRemotePath != "C:/Temp/nemocua-services/0.0.60/nemocua-services-windows-v0.0.60.zip" {
+	if uploadedRemotePath != "C:/Temp/nemocua-services/0.0.60/nemocua-controllers-windows-v0.0.60.zip" {
 		t.Fatalf("uploadedRemotePath = %q, want forward-slash SFTP path", uploadedRemotePath)
 	}
 	if !containsCommand(commands, "Expand-Archive") {
@@ -944,7 +944,7 @@ func TestRemoteServiceInstallerInstallWindowsTrimsQuotedTempDir(t *testing.T) {
 		Package: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.63",
-			FileName:  "nemocua-services-windows-v0.0.63.zip",
+			FileName:  "nemocua-controllers-windows-v0.0.63.zip",
 			LocalPath: `C:\Temp\archive.zip`,
 		},
 		WindowsPythonPath: `C:\Python312\python.exe`,
@@ -952,7 +952,7 @@ func TestRemoteServiceInstallerInstallWindowsTrimsQuotedTempDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
-	want := "C:/Users/perflab1/AppData/Local/Temp/nemocua-services/0.0.63/nemocua-services-windows-v0.0.63.zip"
+	want := "C:/Users/perflab1/AppData/Local/Temp/nemocua-services/0.0.63/nemocua-controllers-windows-v0.0.63.zip"
 	if uploadedRemotePath != want {
 		t.Fatalf("uploadedRemotePath = %q, want %q", uploadedRemotePath, want)
 	}
@@ -989,7 +989,7 @@ func TestRemoteServiceInstallerInstallWindowsIgnoresSSHBannerWhenDetectingTempDi
 		Package: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.63",
-			FileName:  "nemocua-services-windows-v0.0.63.zip",
+			FileName:  "nemocua-controllers-windows-v0.0.63.zip",
 			LocalPath: `C:\Temp\archive.zip`,
 		},
 		WindowsPythonPath: `C:\Python312\python.exe`,
@@ -997,7 +997,7 @@ func TestRemoteServiceInstallerInstallWindowsIgnoresSSHBannerWhenDetectingTempDi
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
-	want := "C:/Users/perflab1/AppData/Local/Temp/nemocua-services/0.0.63/nemocua-services-windows-v0.0.63.zip"
+	want := "C:/Users/perflab1/AppData/Local/Temp/nemocua-services/0.0.63/nemocua-controllers-windows-v0.0.63.zip"
 	if uploadedRemotePath != want {
 		t.Fatalf("uploadedRemotePath = %q, want %q", uploadedRemotePath, want)
 	}
@@ -1031,7 +1031,7 @@ func TestRemoteServiceInstallerInstallLeavesDeploymentDirectoryAfterLaunch(t *te
 		Package: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 	})
@@ -1074,7 +1074,7 @@ func TestRemoteServiceInstallerInstallLinuxDoesNotRequirePythonForExecutablePack
 		Package: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 	})
@@ -1120,7 +1120,7 @@ func TestRemoteServiceInstallerInstallWindowsIgnoresProvidedPythonPath(t *testin
 		Package: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-windows-v0.0.60.zip",
+			FileName:  "nemocua-controllers-windows-v0.0.60.zip",
 			LocalPath: `C:\Temp\archive.zip`,
 		},
 		WindowsPythonPath: `C:\Python312\python.exe & echo %TEMP%`,
@@ -1176,7 +1176,7 @@ func TestRemoteServiceInstallerInstallWindowsSkipsPythonSetup(t *testing.T) {
 		Package: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-windows-v0.0.60.zip",
+			FileName:  "nemocua-controllers-windows-v0.0.60.zip",
 			LocalPath: `C:\Temp\archive.zip`,
 		},
 		WindowsPythonPath: "   ",
@@ -1187,7 +1187,7 @@ func TestRemoteServiceInstallerInstallWindowsSkipsPythonSetup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Install() error = %v", err)
 	}
-	if uploadedRemotePath != "C:/Temp/nemocua-services/0.0.60/nemocua-services-windows-v0.0.60.zip" {
+	if uploadedRemotePath != "C:/Temp/nemocua-services/0.0.60/nemocua-controllers-windows-v0.0.60.zip" {
 		t.Fatalf("uploadedRemotePath = %q, want forward-slash SFTP path", uploadedRemotePath)
 	}
 	joined := strings.Join(commands, "\n")
@@ -1380,7 +1380,7 @@ func TestRemoteServiceInstallerInstallWindowsDoesNotCheckPythonWhenStartingExecu
 		Package: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-windows-v0.0.60.zip",
+			FileName:  "nemocua-controllers-windows-v0.0.60.zip",
 			LocalPath: `C:\Temp\archive.zip`,
 		},
 		Progress: func(message string) {
@@ -1433,7 +1433,7 @@ func TestRemoteServiceInstallerInstallFailsWhenUploadFails(t *testing.T) {
 		Package: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 	})
@@ -1479,7 +1479,7 @@ func TestRemoteServiceInstallerInstallFailsWhenLinuxExtractionFails(t *testing.T
 		Package: ServicePackageRef{
 			Platform:  "linux-x86_64",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-linux-x86_64-v0.0.60.tar.gz",
+			FileName:  "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 	})
@@ -1514,7 +1514,7 @@ func TestRemoteServiceInstallerInstallFailsWhenWindowsLaunchFails(t *testing.T) 
 				return `C:\Temp`, nil
 			case cmd == `powershell -NoProfile -Command "& { New-Item -ItemType Directory -Force -LiteralPath 'C:/Temp/nemocua-services/0.0.60' }"`:
 				return "", nil
-			case cmd == `powershell -NoProfile -Command "& { Expand-Archive -Force -LiteralPath 'C:/Temp/nemocua-services/0.0.60/nemocua-services-windows-v0.0.60.zip' -DestinationPath 'C:/Temp/nemocua-services/0.0.60' }"`:
+			case cmd == `powershell -NoProfile -Command "& { Expand-Archive -Force -LiteralPath 'C:/Temp/nemocua-services/0.0.60/nemocua-controllers-windows-v0.0.60.zip' -DestinationPath 'C:/Temp/nemocua-services/0.0.60' }"`:
 				return "", nil
 			case strings.Contains(cmd, "-EncodedCommand"):
 				script, ok := decodedPowerShellCommand(t, cmd)
@@ -1540,7 +1540,7 @@ func TestRemoteServiceInstallerInstallFailsWhenWindowsLaunchFails(t *testing.T) 
 		Package: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-windows-v0.0.60.zip",
+			FileName:  "nemocua-controllers-windows-v0.0.60.zip",
 			LocalPath: `C:\Temp\archive.zip`,
 		},
 		WindowsPythonPath: `C:\Python312\python.exe`,
@@ -1593,7 +1593,7 @@ func TestRemoteServiceInstallerInstallFailsWhenWindowsServiceVerificationFails(t
 		Package: ServicePackageRef{
 			Platform:  "windows",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-windows-v0.0.60.zip",
+			FileName:  "nemocua-controllers-windows-v0.0.60.zip",
 			LocalPath: `C:\Temp\archive.zip`,
 		},
 		WindowsPythonPath: `C:\Python312\python.exe`,
@@ -1634,7 +1634,7 @@ func TestRemoteServiceInstallerRejectsUnsupportedPlatform(t *testing.T) {
 		Package: ServicePackageRef{
 			Platform:  "plan9",
 			Version:   "0.0.60",
-			FileName:  "nemocua-services-plan9-v0.0.60.tar.gz",
+			FileName:  "nemocua-controllers-plan9-v0.0.60.tar.gz",
 			LocalPath: "/tmp/archive.tgz",
 		},
 	})

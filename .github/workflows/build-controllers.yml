@@ -1,0 +1,195 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Build controller packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Native platform to build
+        type: choice
+        options: [all, linux-amd64, linux-arm64, windows, macos-arm64]
+        default: all
+        required: true
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        default: all
+      release_tag:
+        description: Release tag to check out and use for archive versions
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controllers-build-${{ github.run_id }}-${{ inputs.platform || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      linux: ${{ steps.plan.outputs.linux }}
+      has_linux: ${{ steps.plan.outputs.has_linux }}
+      windows: ${{ steps.plan.outputs.windows }}
+      macos: ${{ steps.plan.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+      - name: Select native targets and archive version
+        id: plan
+        env:
+          PLATFORM: ${{ inputs.platform || 'all' }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          tag="${RELEASE_TAG:-v0.0.0-dev-v${GITHUB_RUN_ID}}"
+          python3 controllers/scripts/controller_release.py plan --platform "$PLATFORM" --tag "$tag"
+
+  linux:
+    needs: prepare
+    if: needs.prepare.outputs.has_linux == 'true'
+    name: Build Linux ${{ matrix.arch }} controllers
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.linux) }}
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        working-directory: controllers
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+      - name: Trust the checkout in the build container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build patched native runtime and controllers
+        env:
+          NEMOCUA_BUILD_ARCH: ${{ matrix.arch }}
+        run: bash scripts/ci-linux-build.sh
+      - name: Archive controller package
+        env:
+          PACKAGE_TAG: ${{ needs.prepare.outputs.tag }}
+          TARGET: linux-${{ matrix.arch }}
+        run: venv/bin/python scripts/controller_release.py archive --platform "$TARGET" --tag "$PACKAGE_TAG" --stage artifacts-linux --output build/releases
+      - name: Retain controller archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: controller-release-linux-${{ matrix.arch }}
+          path: controllers/build/releases/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain security evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: controller-evidence-linux-${{ matrix.arch }}
+          path: |
+            controllers/build/logs/
+            controllers/build/security-inventory.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.windows == 'true'
+    name: Build Windows AMD64 controllers
+    runs-on: windows-2025
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: controllers
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Build patched native runtime and controllers
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./scripts/build_secure_windows.ps1
+          cmd /c setup.bat
+          if ($LASTEXITCODE -ne 0) { throw 'Controller setup failed' }
+          ./venv/Scripts/python.exe -m pip install -r requirements-test.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Test dependency installation failed' }
+          ./venv/Scripts/python.exe -m unittest discover -s tests -p 'test*.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Controller tests failed' }
+          ./venv/Scripts/python.exe -m unittest discover -s computer_controller/tests -p 'test*.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Computer controller tests failed' }
+          ./venv/Scripts/python.exe -m computer_controller.scripts.generate_openapi --check
+          if ($LASTEXITCODE -ne 0) { throw 'OpenAPI snapshot check failed' }
+          cmd /c scripts\build_executables.bat
+          if ($LASTEXITCODE -ne 0) { throw 'Controller build failed' }
+          ./venv/Scripts/python.exe scripts/stage_package.py --platform windows --output artifacts-windows
+          if ($LASTEXITCODE -ne 0) { throw 'Package staging failed' }
+      - name: Archive controller package
+        env:
+          PACKAGE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          ./venv/Scripts/python.exe scripts/controller_release.py archive --platform windows --tag "$env:PACKAGE_TAG" --stage artifacts-windows --output build/releases
+          if ($LASTEXITCODE -ne 0) { throw 'Controller archive failed' }
+      - name: Retain controller archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: controller-release-windows
+          path: controllers/build/releases/*.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain security evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: controller-evidence-windows
+          path: |
+            controllers/build/security-inventory.json
+            controllers/build/windows-native/native/build-evidence.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  macos:
+    needs: prepare
+    if: needs.prepare.outputs.macos == 'true'
+    name: Build macOS ARM64 controllers
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: controllers
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+      - name: Build patched native runtime and controllers
+        env:
+          NEMOCUA_PACKAGE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: bash scripts/ci-macos-build.sh
+      - name: Retain controller archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: controller-release-macos-arm64
+          path: controllers/dist/nemocua-controllers-macos-arm64-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain security evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: controller-evidence-macos-arm64
+          path: |
+            controllers/build/logs/
+            controllers/build/security-inventory.json
+            controllers/build/macos-native/prefix/build-evidence.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -70,6 +70,17 @@ records exact locations and [GPL/LGPL usage](agent/compliance/COPYLEFT_USAGE.md)
 the same file is generated inside every final image. Regenerate these records
 for the exact released image. Release approval and signing remain separate steps.
 
+## Controllers source
+
+NVIDIA-authored controller source is under [controllers/](controllers/) with Apache-2.0
+LICENSE, NOTICE, SPDX headers/sidecars, and retained API contract fixtures.
+Dependencies keep their own terms. The native build scripts retain the original
+patched source inputs and security checks. Staged packages include available
+build-environment license files, attribution and a package/version/location
+summary; this is not a complete binary SBOM or release approval. See the
+[controller notice scope](controllers/THIRD_PARTY_NOTICES.md) and
+[migration record](controllers/docs/repository-migration.md).
+
 ## Services v0.1.0 binaries
 
 [The full service package review](third_party/licenses/services/FULL_RELEASE_REVIEW.md) inventories the packages identified in all nine executables from the Linux ARM64, Linux x86-64, and Windows archives. [RELEASE_DEPENDENCIES.csv](third_party/licenses/services/RELEASE_DEPENDENCIES.csv) records 257 component/version entries. The retained collection includes Python and vendored package notices, native libraries, Rust components, compiler and packager runtimes, Unicode data, and Microsoft runtime terms. Supplemental Rust source-lock dependencies are listed separately from artifact-derived components.

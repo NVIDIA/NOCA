@@ -34,6 +34,8 @@ python3 scripts/render_cli_reference.py --binary '<absolute-cli-path>' --check
 
 The renderer traverses public help without running normal command handlers. It includes child commands lacking descriptions and omits hidden commands. Edit reviewed semantic notes in the renderer; avoid hand-editing generated syntax. A help entry does not establish runtime support. Keep exposed placeholders and runtime-specific restrictions explicit.
 
+Home-relative flag defaults are displayed with `~` so generated text stays consistent between operator machines and CI. The raw captured help retains the binary's actual output.
+
 ## Review content changes
 
 Check artifact authentication before first use; use consistent sandbox/target/task IDs; inspect controller response status as well as CLI exit status. Describe launch acknowledgement, task completion, model availability, and desktop readiness separately. Record source-traced, locally executed, and live-workflow verification in the author evidence ledger.

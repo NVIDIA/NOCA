@@ -71,6 +71,7 @@ def prose(text):
 
 def flag_table(flags, command, include_global=False):
     rows = []
+    home_prefix = str(pathlib.Path.home()).rstrip("/") + "/"
     for flag in flags:
         names = flag["names"]
         if "--help" in names or (not include_global and GLOBAL.intersection(names)):
@@ -79,6 +80,7 @@ def flag_table(flags, command, include_global=False):
         description = parts[1] if len(parts) > 1 else ""
         for name in names:
             description = FLAG_DESCRIPTIONS.get((command, name), description)
+        description = description.replace('(default "' + home_prefix, '(default "~/')
         rows.append("| `" + flag["declaration"].replace("|", "\\|") + "` | " + prose(description).replace("|", "\\|") + " |")
     if not rows:
         return []

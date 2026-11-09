@@ -84,6 +84,73 @@ func TestGitHubReleaseRequiresManifestAssetBeforeDownloadingArchive(t *testing.T
 	assertServicePairAbsent(t, filepath.Join(manager.CacheDir, release.Assets[0].Name))
 }
 
+func TestGitHubServiceReleaseDoesNotSelectLegacyArchiveNames(t *testing.T) {
+	release, _, _ := signedGitHubReleaseFixture(t, "windows", "1.2.3")
+	for i := range release.Assets {
+		release.Assets[i].Name = strings.Replace(release.Assets[i].Name, "nemocua-controllers-", "nemocua-services-", 1)
+	}
+	if _, ok := githubServiceReleaseForPlatform(release, "windows"); ok {
+		t.Fatal("legacy service archive names must not satisfy the controller package lookup")
+	}
+}
+
+func TestGitHubVersionFallsBackToCLIReleaseOnlyWhenServiceTagIsMissing(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			release, _, _ := signedGitHubReleaseFixture(t, "linux-arm64", "1.2.3")
+			release.TagName = "v1.2.3"
+			var paths []string
+			client := &githubReleaseClient{tokenLookupAttempted: true, manager: ServicePackageManager{
+				HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					paths = append(paths, req.URL.Path)
+					if strings.HasSuffix(req.URL.Path, "/services-v1.2.3") {
+						return jsonResponse(req, status, `{"message":"unavailable"}`), nil
+					}
+					return jsonValueResponse(t, req, http.StatusOK, release), nil
+				})},
+			}}
+			got, err := client.resolveVersionRelease(t.Context(), "1.2.3")
+			if status == http.StatusNotFound {
+				if err != nil || got.TagName != "v1.2.3" || len(paths) != 2 || !strings.HasSuffix(paths[1], "/v1.2.3") {
+					t.Fatalf("fallback = %+v, %v; requests %v", got, err, paths)
+				}
+			} else if err == nil || len(paths) != 1 {
+				t.Fatalf("must not fall back after HTTP %d: %v, requests %v", status, err, paths)
+			}
+		})
+	}
+}
+
+func TestGitHubVersionRejectsDraftOrMismatchedTagWithoutFallback(t *testing.T) {
+	for _, release := range []githubRelease{
+		{TagName: "services-v1.2.3", Draft: true}, {TagName: "v1.2.3"},
+	} {
+		calls := 0
+		client := &githubReleaseClient{manager: ServicePackageManager{HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			calls++
+			return jsonValueResponse(t, req, http.StatusOK, release), nil
+		})}}}
+		if _, err := client.resolveVersionRelease(t.Context(), "1.2.3"); err == nil || calls != 1 {
+			t.Fatalf("release %+v: error %v, requests %d", release, err, calls)
+		}
+	}
+}
+
+func TestGitHubLatestIncludesCLIReleasesWithSignedControllerAssets(t *testing.T) {
+	older, _, _ := signedGitHubReleaseFixture(t, "linux-arm64", "1.2.3")
+	newer, _, _ := signedGitHubReleaseFixture(t, "linux-arm64", "1.2.4")
+	newer.TagName = "v1.2.4"
+	unsigned, _, _ := signedGitHubReleaseFixture(t, "linux-arm64", "1.2.5")
+	unsigned.TagName, unsigned.Assets = "v1.2.5", unsigned.Assets[:1]
+	client := &githubReleaseClient{manager: ServicePackageManager{HTTPClient: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return jsonValueResponse(t, req, http.StatusOK, []githubRelease{unsigned, newer, older}), nil
+	})}}}
+	version, release, err := client.resolveLatestVersion(t.Context(), "linux-arm64")
+	if err != nil || version != "1.2.4" || release.TagName != "v1.2.4" {
+		t.Fatalf("latest = %q, %+v, %v", version, release, err)
+	}
+}
+
 func TestGitHubLatestPaginatesAndSkipsUnsignedDraftAndOtherPlatformReleases(t *testing.T) {
 	draft, _, _ := signedGitHubReleaseFixture(t, "linux-arm64", "9.0.0")
 	draft.Draft = true

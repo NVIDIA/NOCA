@@ -7,7 +7,7 @@ Set up access on the operator host before target provisioning and sandbox creati
 
 ## GitHub releases
 
-CLI archives and signed controller archive/manifest pairs come from [NVIDIA/NemoCUA Releases](https://github.com/NVIDIA/NemoCUA/releases). CLI tags and `services-v<version>` controller tags are separate.
+CLI archives and signed controller archive/manifest pairs come from [NVIDIA/NemoCUA Releases](https://github.com/NVIDIA/NemoCUA/releases). Controller packages can accompany CLI `v<version>` releases or controller-only `services-v<version>` releases. Select the intended artifact and version; CLI, controller, and agent-image deployment remain separate operations.
 
 For private releases, authenticate GitHub CLI with an account that has repository access:
 

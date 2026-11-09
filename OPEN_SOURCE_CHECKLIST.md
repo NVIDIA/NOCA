@@ -2,6 +2,13 @@
 
 This checklist applies to the current GitHub migration branch. Completed items describe this branch, not the previous GitHub snapshot. NVIDIA's formal open-source and release reviews remain required.
 
+## Controllers source migration
+
+- [x] Import the latest `main-ax` tracked-file snapshot into `controllers/`, with source provenance, renamed component packages, and SPDX sidecars.
+- [x] Add GitHub tests and manual native Linux/Windows build workflows; retain TLS, authentication, and signed manifest compatibility.
+- [x] Include first-party notices and available dependency attribution in staged controller packages.
+- [ ] Complete new binary inventories, corresponding-source delivery, upstream notice corrections, applicable replacement/relinking rights, and release approval before publishing migrated controller binaries.
+
 ## Ownership and governance
 
 - [x] Import community policies and GitHub issue and pull-request templates.

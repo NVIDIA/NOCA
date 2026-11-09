@@ -18,7 +18,7 @@ import (
 	"sync"
 )
 
-const macOSPermissionsNotice = "macOS permissions required: enable Screen Recording and Accessibility for the installed computer-interaction-service in System Settings > Privacy & Security, then restart services. Run as the logged-in desktop user with an unlocked Aqua session; install Chrome/Chromium."
+const macOSPermissionsNotice = "macOS permissions required: enable Screen Recording and Accessibility for the installed computer_controller (computer-interaction-service in older packages) in System Settings > Privacy & Security, then restart services. Run as the logged-in desktop user with an unlocked Aqua session; install Chrome/Chromium."
 
 func localServicePlatform() (string, error) {
 	return servicePlatformForHost(runtime.GOOS, runtime.GOARCH)

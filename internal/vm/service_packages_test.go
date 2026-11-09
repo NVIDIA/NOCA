@@ -131,7 +131,7 @@ func TestServicePackageManagerEnsureDownloadsAWSArchiveWithoutNetwork(t *testing
 	if err != nil {
 		t.Fatalf("EnsureWithProgress() error = %v", err)
 	}
-	wantFileName := "nemocua-services-linux-x86_64-v0.0.66-dev-v29.tar.gz"
+	wantFileName := "nemocua-controllers-linux-x86_64-v0.0.66-dev-v29.tar.gz"
 	wantSource := "s3://nemocua-services-729428182847-us-east-2-an/services/" + wantFileName
 	if downloader.source != wantSource {
 		t.Fatalf("S3 source = %q, want %q", downloader.source, wantSource)
@@ -210,7 +210,7 @@ func publicGitHubServiceTransport(t *testing.T, version, fileName, digest string
 func TestServicePackageManagerEnsureDownloadsGitHubReleaseAsset(t *testing.T) {
 	cacheDir := t.TempDir()
 	version := "0.0.66-dev-v35"
-	fileName := "nemocua-services-linux-arm64-v0.0.66-dev-v35.tar.gz"
+	fileName := "nemocua-controllers-linux-arm64-v0.0.66-dev-v35.tar.gz"
 	archive := mustTarGzArchiveBytes(t, map[string]string{"run_executables.sh": "#!/bin/sh\n"})
 	digest := sha256Digest(archive)
 	var requests []string
@@ -289,7 +289,7 @@ func TestServicePackageManagerUsesGitHubCLIAuthenticationForPrivateRelease(t *te
 	t.Setenv("GITHUB_TOKEN", "")
 	cacheDir := t.TempDir()
 	version := "0.0.66-dev-v35"
-	fileName := "nemocua-services-linux-arm64-v0.0.66-dev-v35.tar.gz"
+	fileName := "nemocua-controllers-linux-arm64-v0.0.66-dev-v35.tar.gz"
 	archive := mustTarGzArchiveBytes(t, map[string]string{"run_executables.sh": "#!/bin/sh\n"})
 	metadataCalls, tokenCalls, downloadCalls := 0, 0, 0
 	client := signedTestServiceClient(t, &http.Client{Transport: privateGitHubServiceTransport(t, version, fileName, archive, &metadataCalls, &downloadCalls)})
@@ -315,7 +315,7 @@ func TestServicePackageManagerUsesGitHubCLIAuthenticationForPrivateRelease(t *te
 
 func TestServicePackageManagerEnsureResolvesLatestGitHubReleaseIncludingPrerelease(t *testing.T) {
 	archive := mustTarGzArchiveBytes(t, map[string]string{"run_executables.sh": "#!/bin/sh\n"})
-	fileName := "nemocua-services-linux-x86_64-v0.0.66-dev-v35.tar.gz"
+	fileName := "nemocua-controllers-linux-x86_64-v0.0.66-dev-v35.tar.gz"
 	client := signedTestServiceClient(t, &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/releases":
@@ -325,8 +325,8 @@ func TestServicePackageManagerEnsureResolvesLatestGitHubReleaseIncludingPrerelea
 			return jsonValueResponse(t, req, http.StatusOK, []githubRelease{
 				{TagName: "services-v0.0.99", Draft: true, Assets: []githubReleaseAsset{githubAsset("ignored", "https://downloads.example/ignored", "")}},
 				{TagName: "services-v0.0.66-dev-v35", Prerelease: true, Assets: []githubReleaseAsset{githubAsset(fileName, "https://downloads.example/"+fileName, sha256Digest(archive))}},
-				{TagName: "services-v0.0.66", Assets: []githubReleaseAsset{githubAsset("nemocua-services-windows-v0.0.66.zip", "https://downloads.example/windows.zip", "")}},
-				{TagName: "services-v0.0.64", Assets: []githubReleaseAsset{githubAsset("nemocua-services-linux-x86_64-v0.0.64.tar.gz", "https://downloads.example/old.tar.gz", "")}},
+				{TagName: "services-v0.0.66", Assets: []githubReleaseAsset{githubAsset("nemocua-controllers-windows-v0.0.66.zip", "https://downloads.example/windows.zip", "")}},
+				{TagName: "services-v0.0.64", Assets: []githubReleaseAsset{githubAsset("nemocua-controllers-linux-x86_64-v0.0.64.tar.gz", "https://downloads.example/old.tar.gz", "")}},
 				{TagName: "services-v0.0.65", Assets: []githubReleaseAsset{githubAsset(fileName, "https://downloads.example/"+fileName, sha256Digest(archive))}},
 				{TagName: "v0.0.100", Assets: []githubReleaseAsset{githubAsset("ignored", "https://downloads.example/ignored", "")}},
 			}), nil
@@ -375,7 +375,7 @@ func assertGitHubServiceFailure(t *testing.T, tt githubServiceFailureCase) {
 	t.Helper()
 
 	archive := tt.download
-	fileName := "nemocua-services-linux-x86_64-v0.0.60.tar.gz"
+	fileName := "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"
 	client := signedTestServiceClient(t, &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path == "/download" {
 			if tt.name == "download failure" {
@@ -435,7 +435,7 @@ func TestServicePackageManagerAWSValidation(t *testing.T) {
 
 func TestServicePackageManagerEnsureReusesCachedArchiveWithoutNetwork(t *testing.T) {
 	cacheDir := t.TempDir()
-	fileName := "nemocua-services-linux-x86_64-v0.0.60.tar.gz"
+	fileName := "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"
 	writeTestFile(t, filepath.Join(cacheDir, fileName), mustTarGzArchiveBytes(t, map[string]string{"run_executables.sh": "#!/bin/sh\n"}))
 	manager := ServicePackageManager{
 		CacheDir: cacheDir,
@@ -455,7 +455,7 @@ func TestServicePackageManagerEnsureReusesCachedArchiveWithoutNetwork(t *testing
 
 func TestServicePackageManagerEnsureHealsInvalidCacheEntry(t *testing.T) {
 	cacheDir := t.TempDir()
-	fileName := "nemocua-services-linux-x86_64-v0.0.60.tar.gz"
+	fileName := "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"
 	localPath := filepath.Join(cacheDir, fileName)
 	writeTestFile(t, localPath, []byte("corrupt"))
 	archive := mustTarGzArchiveBytes(t, map[string]string{"run_executables.sh": "#!/bin/sh\n"})
@@ -478,7 +478,7 @@ func TestServicePackageManagerEnsureHealsInvalidCacheEntry(t *testing.T) {
 
 func TestServicePackageManagerEnsureSerializesColdCacheDownloads(t *testing.T) {
 	cacheDir := t.TempDir()
-	fileName := "nemocua-services-linux-x86_64-v0.0.60.tar.gz"
+	fileName := "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"
 	archive := mustTarGzArchiveBytes(t, map[string]string{"run_executables.sh": "#!/bin/sh\n"})
 	firstDownloadStarted := make(chan struct{})
 	releaseFirstDownload := make(chan struct{})
@@ -558,9 +558,9 @@ func TestServicePackageManagerInputValidation(t *testing.T) {
 
 func TestServiceArchiveFileNameSupportsPlatforms(t *testing.T) {
 	for platform, want := range map[string]string{
-		"linux-arm64":  "nemocua-services-linux-arm64-v0.0.66-dev-v35.tar.gz",
-		"linux-x86_64": "nemocua-services-linux-x86_64-v0.0.66-dev-v35.tar.gz",
-		"windows":      "nemocua-services-windows-v0.0.66-dev-v35.zip",
+		"linux-arm64":  "nemocua-controllers-linux-arm64-v0.0.66-dev-v35.tar.gz",
+		"linux-x86_64": "nemocua-controllers-linux-x86_64-v0.0.66-dev-v35.tar.gz",
+		"windows":      "nemocua-controllers-windows-v0.0.66-dev-v35.zip",
 	} {
 		got, err := serviceArchiveFileName(platform, "0.0.66-dev-v35")
 		if err != nil || got != want {
@@ -595,7 +595,7 @@ func TestServicePackageManagerEnsureTimesOutWaitingForArchiveLock(t *testing.T) 
 
 func TestServicePackageManagerEnsureDoesNotApplyLockTimeoutToDownload(t *testing.T) {
 	archive := mustTarGzArchiveBytes(t, map[string]string{"run_executables.sh": "#!/bin/sh\n"})
-	fileName := "nemocua-services-linux-x86_64-v0.0.60.tar.gz"
+	fileName := "nemocua-controllers-linux-x86_64-v0.0.60.tar.gz"
 	originalTimeout := servicePackageLockAcquireTimeout
 	t.Cleanup(func() { servicePackageLockAcquireTimeout = originalTimeout })
 	servicePackageLockAcquireTimeout = 25 * time.Millisecond
@@ -705,7 +705,7 @@ func writeTestFile(t *testing.T, path string, data []byte) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if strings.HasPrefix(filepath.Base(path), "nemocua-services-") {
+	if strings.HasPrefix(filepath.Base(path), "nemocua-controllers-") {
 		writeTestServiceManifest(t, path)
 	}
 }

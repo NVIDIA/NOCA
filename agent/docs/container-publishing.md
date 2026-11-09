@@ -102,7 +102,53 @@ access to this base. The username is the literal `$oauthtoken`. Configure the
 secret before running container CI. Fork PRs run unit/wheel checks but do not receive
 NVCR credentials or run the authenticated container job.
 
-The GitHub workflow builds and checks images. Publication, signed provenance,
-Cosign signing, and OSRB closure are separate release steps. No agent publishing
-workflow is configured in this repository. Do not treat an unsigned local build,
-a source index, or this document as legal approval.
+## GitHub release publication
+
+Publishing a CLI GitHub Release (`vX.Y.Z` or `vX.Y.Z-dev-vN`) starts native
+AMD64 and ARM64 image builds in [Release](../../.github/workflows/release.yml).
+Agent CI and release jobs share the
+[native image qualification action](../../.github/actions/build-agent-image/action.yml):
+fresh APT stages, wheel comparison, container tests, source/attribution checks,
+and the installed runtime regression suite. The exact local image that passed
+those checks is pushed under a `build-<run>-<attempt>-<arch>` staging tag.
+
+After CLI, controller, and native image builds pass, the publisher checks both
+platform digests and the source revision, creates a two-platform index, and
+signs and verifies both platform manifests and the index. It uses Cosign 3.1.3,
+the CLI's existing trusted public key, the legacy private-signature format,
+and `ghcr.io/nvidia/nemocua/signatures`. The release tag is published only after
+signature verification. No production signing key reaches a build or PR job.
+
+The release image is `ghcr.io/nvidia/nemocua:<release-tag>`. Stable releases
+update `latest` only when GitHub identifies that tag as its latest release and
+the release is not marked as a prerelease. Development releases publish only
+their version tag. Controller-only `services-v<version>` releases do not publish
+agent images. The GitHub Release includes `agent-image.json` with the signed
+index digest, both platform digests, source revision, tags, and signature
+repository; its checksum is in `checksums.txt`.
+
+Configure these repository or organization Actions secrets before releasing:
+
+| Secret | Value |
+| --- | --- |
+| `NGC_API_KEY` | Read access to the approved NVIDIA Ubuntu base. |
+| `COSIGN_PRIVATE_KEY` | Complete encrypted Cosign key file that matches `security/cosign.pub`. |
+| `COSIGN_PASSWORD` | Password for that existing Cosign key. |
+
+For an existing local key, set the key contents and enter the password at the prompt:
+
+```sh
+gh secret set COSIGN_PRIVATE_KEY --repo NVIDIA/NemoCUA \
+  < "$HOME/.config/nemocua-signing/cosign.key"
+gh secret set COSIGN_PASSWORD --repo NVIDIA/NemoCUA
+```
+
+GHCR authentication uses the workflow's `GITHUB_TOKEN` with `packages: write`.
+For an existing package, grant the `NVIDIA/NemoCUA` repository write access under
+the package's **Settings → Manage Actions access**. This applies to both
+`nemocua` and `nemocua/signatures`. A separate GHCR PAT is not configured.
+
+Build staging tags can remain after a failed release. Consumer references use
+the signed release tag or digest. Existing source-delivery and legal review
+requirements still apply; the automation and this document do not grant legal
+approval or establish a SLSA provenance attestation.

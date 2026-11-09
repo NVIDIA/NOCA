@@ -17,8 +17,75 @@ concurrency:
 
 env:
   GO_VERSION: 1.26.10
+  AGENT_IMAGE_REPOSITORY: ghcr.io/nvidia/nemocua
 
 jobs:
+  controllers:
+    if: startsWith(github.event.release.tag_name, 'v') || startsWith(github.event.release.tag_name, 'services-v')
+    name: Build controller release packages
+    uses: ./.github/workflows/build-controllers.yml
+    with:
+      platform: all
+      release_tag: ${{ github.event.release.tag_name }}
+
+  agent:
+    if: startsWith(github.event.release.tag_name, 'v')
+    name: Qualify agent image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - name: Validate release version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-dev-v[0-9]+)?$ ]]
+      - name: Build and qualify the native image
+        uses: ./.github/actions/build-agent-image
+        with:
+          arch: ${{ matrix.arch }}
+          image: nemocua-agent:release
+          revision: ${{ github.sha }}
+          version: ${{ github.event.release.tag_name }}
+          ngc-api-key: ${{ secrets.NGC_API_KEY }}
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Push the exact tested image as a build candidate
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          image="$AGENT_IMAGE_REPOSITORY:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$ARCH"
+          docker tag nemocua-agent:release "$image"
+          docker push "$image"
+          python agent/scripts/release-image.py record --image "$image" --architecture "$ARCH" \
+            --tag "$RELEASE_TAG" --revision "$GITHUB_SHA" \
+            --output "$RUNNER_TEMP/agent-image-digests/$ARCH.json"
+      - name: Retain the tested native digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-image-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/agent-image-digests/*.json
+          if-no-files-found: error
+          retention-days: 7
+
   build:
     if: startsWith(github.event.release.tag_name, 'v')
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
@@ -103,11 +170,72 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  agent_publish:
     if: startsWith(github.event.release.tag_name, 'v')
+    name: Publish signed agent image
+    needs: [build, controllers, agent]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: docker/setup-buildx-action@v3
+      # Cosign 3 releases provide signature bundles instead of detached .sig files.
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: agent-image-digest-*
+          path: agent-image-digests
+          merge-multiple: true
+      - name: Sign, verify, and publish the multi-platform image
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          latest=()
+          if [[ "$RELEASE_TAG" != *-dev-* && "$RELEASE_PRERELEASE" == false ]]; then
+            latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+            if [[ "$latest_tag" == "$RELEASE_TAG" ]]; then latest=(--latest); fi
+          fi
+          python agent/scripts/release-image.py publish --directory agent-image-digests \
+            --tag "$RELEASE_TAG" --revision "$GITHUB_SHA" "${latest[@]}" \
+            --output agent-image.json
+          cat agent-image.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain published image digests
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-image-release
+          path: agent-image.json
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: >-
+      always() && needs.controllers.result == 'success' &&
+      ((needs.build.result == 'success' && needs.agent_publish.result == 'success') ||
+      (needs.build.result == 'skipped' && startsWith(github.event.release.tag_name, 'services-v')))
     name: Publish release assets
     needs:
       - build
+      - controllers
+      - agent_publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -118,23 +246,59 @@ jobs:
           ref: ${{ github.event.release.tag_name }}
 
       - name: Download packaged binaries
+        if: needs.build.result == 'success'
         uses: actions/download-artifact@v5
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
 
+      - name: Download controller archives
+        uses: actions/download-artifact@v5
+        with:
+          pattern: controller-release-*
+          path: controller-release
+          merge-multiple: true
+
+      - name: Download the signed image reference
+        if: needs.agent_publish.result == 'success'
+        uses: actions/download-artifact@v5
+        with:
+          name: agent-image-release
+          path: dist
+
+      - name: Set up package signing tools
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Sign and verify all controller manifests
+        env:
+          SERVICE_PACKAGE_SIGNING_KEY: ${{ secrets.SERVICE_PACKAGE_SIGNING_KEY }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python3 controllers/scripts/controller_release.py sign \
+            --tag "$RELEASE_TAG" --directory controller-release \
+            --public-key security/service-package-signing-public.pub
+          mkdir -p dist
+          mv controller-release/* dist/
+
       - name: Package skill and installers
+        if: needs.build.result == 'success'
         run: |
           tar -czf dist/nemocua-cli.tar.gz -C agent_skills/nemocua-cli . -C "${GITHUB_WORKSPACE}" LICENSE NOTICE
           cp scripts/install.sh scripts/install-agent-skill.sh dist/
 
       - name: Generate checksums
+        if: needs.build.result == 'success'
         working-directory: dist
-        run: sha256sum nemocua_*.tar.gz nemocua-cli.tar.gz install.sh install-agent-skill.sh > checksums.txt
+        run: sha256sum nemocua_*.tar.gz nemocua-cli.tar.gz install.sh install-agent-skill.sh agent-image.json > checksums.txt
 
       - name: Upload assets to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "${RELEASE_TAG}" dist/*.tar.gz dist/checksums.txt dist/install.sh dist/install-agent-skill.sh --clobber --repo "${GITHUB_REPOSITORY}"
+        run: |
+          shopt -s nullglob
+          assets=(dist/*.tar.gz dist/*.zip dist/*.manifest.json dist/*checksums.txt dist/*.sh dist/*image.json)
+          gh release upload "${RELEASE_TAG}" "${assets[@]}" --clobber --repo "${GITHUB_REPOSITORY}"

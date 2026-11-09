@@ -82,7 +82,7 @@ Subcommands: `configure`, `delete`, `doctor`, `generations`, `inspect`, `migrate
 
 | Option | Meaning and default |
 | --- | --- |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 These protected-backend commands target Linux. References do not contain secret values. See [Credentials](/docs/docs/credentials) for backend and migration requirements.
 
@@ -95,7 +95,7 @@ nemocua credentials configure [flags]
 | Option | Meaning and default |
 | --- | --- |
 | `--backend string` | secret-service or systemd; existing stores cannot be silently switched (default "secret-service") |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 ### credentials delete
 
@@ -108,7 +108,7 @@ nemocua credentials delete <reference> [flags]
 | Option | Meaning and default |
 | --- | --- |
 | `--force` | Explicitly retire despite local references; caller must first retire external and remote consumers |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 Verify consumers before retirement. `--force` bypasses local reference checks; external and remote consumers require separate verification.
 
@@ -120,7 +120,7 @@ nemocua credentials doctor [flags]
 
 | Option | Meaning and default |
 | --- | --- |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 ### credentials generations
 
@@ -132,7 +132,7 @@ nemocua credentials generations [flags]
 
 | Option | Meaning and default |
 | --- | --- |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 ### credentials inspect
 
@@ -143,7 +143,7 @@ nemocua credentials inspect [flags]
 | Option | Meaning and default |
 | --- | --- |
 | `--agent-config string` | Explicit agent TOML to inspect |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 ### credentials migrate
 
@@ -157,7 +157,7 @@ nemocua credentials migrate [flags]
 | --- | --- |
 | `--agent-config string` | Explicit agent TOML to migrate; no arbitrary file discovery |
 | `--dry-run` | Inspect known credential sources without revealing values or changing files |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 ### credentials prepare-gateway
 
@@ -170,7 +170,7 @@ nemocua credentials prepare-gateway [flags]
 | Option | Meaning and default |
 | --- | --- |
 | `--manifest string` | Owned gateway manifest path |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 ### credentials put
 
@@ -184,7 +184,7 @@ nemocua credentials put [flags]
 | --- | --- |
 | `--family string` | Credential family (default "provider") |
 | `--resource string` | Stable resource ID |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 ### credentials read
 
@@ -197,7 +197,7 @@ nemocua credentials read <reference> [flags]
 | Option | Meaning and default |
 | --- | --- |
 | `--raw` | Reveal raw secret bytes; intended for an explicit reveal or a trusted process pipe |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 Requires `--raw` and explicitly reveals secret bytes to stdout.
 
@@ -212,7 +212,7 @@ nemocua credentials retire-service-tokens <vm> [flags]
 | Option | Meaning and default |
 | --- | --- |
 | `--clients-updated` | Confirm dependent clients have been updated and verified with the active token |
-| `--root string` | Credential metadata root (never contains plaintext secrets) (default "/Users/samirn/.nemocua") |
+| `--root string` | Credential metadata root (never contains plaintext secrets) (default "~/.nemocua") |
 
 ## gateway
 

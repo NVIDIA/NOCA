@@ -7,7 +7,7 @@ Run these steps on the operator host after checking [requirements](/docs/quickst
 
 ## Select a CLI release
 
-Choose a CLI release from [NVIDIA/NemoCUA Releases](https://github.com/NVIDIA/NemoCUA/releases). CLI tags use `vX.Y.Z` or development variants such as `vX.Y.Z-dev-vN`. Controller `services-v<version>` tags are separate.
+Choose a CLI release from [NVIDIA/NemoCUA Releases](https://github.com/NVIDIA/NemoCUA/releases). CLI tags use `vX.Y.Z` or development variants such as `vX.Y.Z-dev-vN`. These releases can also carry controller packages; controller-only releases use `services-v<version>` tags. Check that the selected release contains the CLI archive you need.
 
 Download the matching `checksums.txt` and `nemocua_<version>_<os>_<arch>.tar.gz` into a fresh directory. Choose `linux` or `darwin`, and `amd64` or `arm64`, for the environment running the CLI. WSL2 uses Linux.
 

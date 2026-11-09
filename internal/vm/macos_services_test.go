@@ -41,7 +41,7 @@ func TestMacOSPlatformAndArchive(t *testing.T) {
 				t.Fatalf("Detect = %q, %v", platform, err)
 			}
 			archive, err := serviceArchiveFileName(platform, "0.0.0-dev-macos")
-			if err != nil || archive != "nemocua-services-"+tc.platform+"-v0.0.0-dev-macos.tar.gz" {
+			if err != nil || archive != "nemocua-controllers-"+tc.platform+"-v0.0.0-dev-macos.tar.gz" {
 				t.Fatalf("archive = %q, %v", archive, err)
 			}
 		})
