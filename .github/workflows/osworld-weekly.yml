@@ -21,23 +21,26 @@ on:
       concurrency:
         description: Tasks at a time (1-30)
         default: '12'
-  # Testing before this workflow is on main: a push to this branch runs a smoke test,
-  # or the full run when the commit message starts with [osworld-full].
+  # On any branch, a pushed commit whose message starts with [osworld-full] or [osworld-smoke]
+  # runs the agent at that commit. Other pushes skip the job.
   push:
-    branches: [osworld-weekly]
+    branches: ['**']
 
 permissions:
   contents: read
 
-concurrency:
-  group: osworld-weekly
-  cancel-in-progress: false
-
 jobs:
   osworld:
-    name: OSWorld 1.0 (${{ inputs.mode || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, '[osworld-full]') && 'smoke') || 'full' }})
-    if: github.repository == 'NVIDIA/NemoCUA'
+    name: OSWorld 1.0 (${{ inputs.mode || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[osworld-smoke]') && 'smoke') || 'full' }})
+    if: >-
+      github.repository == 'NVIDIA/NemoCUA' && (github.event_name != 'push'
+      || startsWith(github.event.head_commit.message, '[osworld-full]')
+      || startsWith(github.event.head_commit.message, '[osworld-smoke]'))
     runs-on: [self-hosted, osworld]
+    # One run at a time on the host. Job level, so skipped pushes never queue behind a run.
+    concurrency:
+      group: osworld-weekly
+      cancel-in-progress: false
     timeout-minutes: 720
     steps:
       - name: Check out repository
@@ -47,7 +50,7 @@ jobs:
 
       - name: Run OSWorld 1.0
         env:
-          MODE: ${{ inputs.mode || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, '[osworld-full]') && 'smoke') || 'full' }}
+          MODE: ${{ inputs.mode || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[osworld-smoke]') && 'smoke') || 'full' }}
           CONCURRENCY: ${{ inputs.concurrency || '12' }}
           NEMOCUA_REF: ${{ github.ref_name }}
           NEMOCUA_SHA: ${{ github.sha }}
