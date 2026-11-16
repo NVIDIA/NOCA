@@ -164,11 +164,24 @@ def with_notice(messages: list[ModelMessage], notice: str) -> list[ModelMessage]
 
 
 def truncation_retry_history(messages: list[ModelMessage]) -> list[ModelMessage]:
-    """History to continue from after a cut-off response: drop the partial response and tell the
-    model why, as part of the preceding request so requests and responses still alternate."""
+    """History to continue from after a cut-off response: drop the cut-off exchange and tell the
+    model why, as part of the preceding request so requests and responses still alternate.
+
+    The exchange is every trailing cut-off response plus the SDK's correction requests between them
+    (a partial tool call is answered with a retry prompt before the next response is cut off too),
+    so a large partial tool call is not sent again on every later request."""
     history = list(messages)
-    if history and isinstance(history[-1], ModelResponse) and history[-1].finish_reason == "length":
-        history.pop()
+    while history:
+        last = history[-1]
+        if isinstance(last, ModelResponse) and last.finish_reason == "length":
+            history.pop()
+        elif (isinstance(last, ModelRequest) and last.parts
+              and all(isinstance(part, RetryPromptPart) for part in last.parts)
+              and len(history) > 1 and isinstance(history[-2], ModelResponse)
+              and history[-2].finish_reason == "length"):
+            history.pop()
+        else:
+            break
     notice = UserPromptPart(OUTPUT_TRUNCATION_NOTICE)
     if history and isinstance(history[-1], ModelRequest):
         history[-1] = replace(history[-1], parts=[*history[-1].parts, notice])

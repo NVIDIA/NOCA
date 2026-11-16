@@ -218,6 +218,45 @@ class PlannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e.get("effort") for e in events if e["event"] == "planning_truncated_retry"],
                          ["xhigh", "high"])
 
+    async def test_unsupported_lower_effort_moves_to_the_next_one(self):
+        from pydantic_ai.exceptions import ModelHTTPError
+        data = {"steps": [step("verify")]}
+        efforts, events = [], []
+
+        def model(messages, info):
+            effort = (info.model_settings or {}).get("openai_reasoning_effort")
+            efforts.append(effort)
+            if effort is None:
+                return ModelResponse(parts=[], finish_reason="length")
+            if effort == "xhigh":  # This model has max and high, but no xhigh.
+                raise ModelHTTPError(400, "test-model", {"error": "unsupported reasoning_effort"})
+            return ModelResponse(parts=[ToolCallPart("propose_plan", data)])
+
+        result = await create_plan("verify", settings=self.max_effort_settings(), request_budget=5,
+                                   model=FunctionModel(model), audit=events.append)
+        self.assertIsNone(result.error)
+        self.assertEqual(efforts, [None, "xhigh", "high"])
+        self.assertEqual([e["effort"] for e in events if e["event"] == "planning_effort_unsupported"], ["xhigh"])
+
+    async def test_no_lower_effort_supported_retries_at_the_configured_effort(self):
+        from pydantic_ai.exceptions import ModelHTTPError
+        data = {"steps": [step("verify")]}
+        efforts = []
+
+        def model(messages, info):
+            effort = (info.model_settings or {}).get("openai_reasoning_effort")
+            efforts.append(effort)
+            if effort is not None:  # Only the configured max is accepted.
+                raise ModelHTTPError(400, "test-model", {"error": "unsupported reasoning_effort"})
+            if len(efforts) == 1:
+                return ModelResponse(parts=[], finish_reason="length")
+            return ModelResponse(parts=[ToolCallPart("propose_plan", data)])
+
+        result = await create_plan("verify", settings=self.max_effort_settings(), request_budget=5,
+                                   model=FunctionModel(model))
+        self.assertIsNone(result.error)
+        self.assertEqual(efforts, [None, "xhigh", "high", None])
+
     async def test_max_effort_plan_cut_off_at_every_effort_is_an_invalid_plan(self):
         calls = []
 
