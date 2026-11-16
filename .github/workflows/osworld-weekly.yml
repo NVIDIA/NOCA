@@ -7,6 +7,12 @@
 # runs the tasks, streams each finished task into the log and writes the results to the job summary.
 # Traces sync to S3 (results/osworld-1.0/<run>/) every 5 minutes.
 name: OSWorld weekly
+# Run title: the mode, or "not run" for a push without a marker (its job is skipped).
+run-name: >-
+  OSWorld 1.0 ${{ inputs.mode
+  || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[osworld-smoke]') && 'smoke')
+  || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, '[osworld-full]') && 'not run (no marker)')
+  || 'full' }} on ${{ github.ref_name }}
 
 on:
   schedule:
@@ -31,7 +37,7 @@ permissions:
 
 jobs:
   osworld:
-    name: OSWorld 1.0 (${{ inputs.mode || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[osworld-smoke]') && 'smoke') || 'full' }})
+    name: OSWorld 1.0
     if: >-
       github.repository == 'NVIDIA/NemoCUA' && (github.event_name != 'push'
       || startsWith(github.event.head_commit.message, '[osworld-full]')
