@@ -479,6 +479,15 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
             hooks.emit("planning_truncated_retry", **({"effort": effort} if effort else {}))
             try:
                 return await run(selected, PLANNER_TRUNCATION_NOTE, effort)
+            except ModelHTTPError as exc:
+                # A model may not offer every effort level (for example max but no xhigh) and rejects
+                # the request: try the next lower level, and after the last one retry at the
+                # configured effort with only the brevity note.
+                if effort is None or exc.status_code not in (400, 422):
+                    raise
+                hooks.emit("planning_effort_unsupported", effort=effort, status=exc.status_code)
+                if index == len(efforts) - 1:
+                    return await run(selected, PLANNER_TRUNCATION_NOTE)
             except UnexpectedModelBehavior as exc:
                 if hooks.rejection or not output_truncated(exc) or index == len(efforts) - 1:
                     raise

@@ -265,12 +265,13 @@ class ExecutorCompaction:
 
     def prune_images(self, messages, before, media):
         """Fallback when no summary can be made: drop older screenshots so attached media stays
-        under the request size limit. Returns None when that is not enough."""
+        under the request size limit. Returns None when that is not enough: pruning must shrink the
+        media and bring it within max_image_bytes (half of it, the compaction target, is not required)."""
         keep_from = next((index for index in range(len(messages) - 1, -1, -1)
                           if isinstance(messages[index], ModelResponse)), 0)
         pruned = without_old_images(messages, keep_from)
         after_media = image_bytes(pruned)
-        if after_media >= media or after_media > self.max_image_bytes * .5:
+        if after_media >= media or after_media > self.max_image_bytes:
             return None
         self.emit('context_images_pruned', estimated_tokens_before=before,
                   estimated_tokens_after=estimated_tokens(pruned, use_usage=False),
@@ -370,6 +371,8 @@ class ExecutorCompaction:
         after = estimated_tokens(compacted)
         if after >= target or after >= before or image_bytes(compacted) >= media_target:
             return abandon('context_compaction_insufficient')
+        # MAX_SUMMARY_FAILURES counts consecutive failures: a summary that works resets it.
+        self.summary_failures = 0
         self.emit('context_compacted', estimated_tokens_before=before,
                   estimated_tokens_after=after, image_bytes_before=media,
                   image_bytes_after=image_bytes(compacted), history_artifact=str(archive), archives=len(lineage),
