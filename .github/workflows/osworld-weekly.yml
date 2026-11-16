@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# Weekly OSWorld 1.0 benchmark of the agent, on the self-hosted `osworld` runner (EC2 runner host).
+# The host holds the benchmark harness, the AWS role that launches task VMs and the model gateway key
+# (AWS Secrets Manager); none of them pass through GitHub. The job builds the agent from this checkout,
+# runs the tasks, streams each finished task into the log and writes the results to the job summary.
+# Traces sync to S3 (results/osworld-1.0/<run>/) every 5 minutes.
+name: OSWorld weekly
+
+on:
+  schedule:
+    - cron: '0 6 * * 0'  # Sundays 06:00 UTC = 00:00 CST (01:00 CDT)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: full (360 tasks, ~7 h) or smoke (2 tasks, ~10 min)
+        type: choice
+        options: [full, smoke]
+        default: full
+      concurrency:
+        description: Tasks at a time (1-30)
+        default: '12'
+  # Testing before this workflow is on main: a push to this branch runs a smoke test,
+  # or the full run when the commit message contains [osworld-full].
+  push:
+    branches: [osworld-weekly]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: osworld-weekly
+  cancel-in-progress: false
+
+jobs:
+  osworld:
+    name: OSWorld 1.0 (${{ inputs.mode || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[osworld-full]') && 'smoke') || 'full' }})
+    if: github.repository == 'NVIDIA/NemoCUA'
+    runs-on: [self-hosted, osworld]
+    timeout-minutes: 720
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Run OSWorld 1.0
+        env:
+          MODE: ${{ inputs.mode || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[osworld-full]') && 'smoke') || 'full' }}
+          CONCURRENCY: ${{ inputs.concurrency || '12' }}
+          NEMOCUA_REF: ${{ github.ref_name }}
+          NEMOCUA_SHA: ${{ github.sha }}
+        run: bash "$HOME/osworld/september-2026-osworld-1.0/scripts/launch/weekly_run.sh" "$GITHUB_WORKSPACE" "$MODE" "$CONCURRENCY"
