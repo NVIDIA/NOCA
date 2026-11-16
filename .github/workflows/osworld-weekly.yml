@@ -22,7 +22,7 @@ on:
         description: Tasks at a time (1-30)
         default: '12'
   # Testing before this workflow is on main: a push to this branch runs a smoke test,
-  # or the full run when the commit message contains [osworld-full].
+  # or the full run when the commit message starts with [osworld-full].
   push:
     branches: [osworld-weekly]
 
@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   osworld:
-    name: OSWorld 1.0 (${{ inputs.mode || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[osworld-full]') && 'smoke') || 'full' }})
+    name: OSWorld 1.0 (${{ inputs.mode || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, '[osworld-full]') && 'smoke') || 'full' }})
     if: github.repository == 'NVIDIA/NemoCUA'
     runs-on: [self-hosted, osworld]
     timeout-minutes: 720
@@ -47,8 +47,9 @@ jobs:
 
       - name: Run OSWorld 1.0
         env:
-          MODE: ${{ inputs.mode || (github.event_name == 'push' && !contains(github.event.head_commit.message, '[osworld-full]') && 'smoke') || 'full' }}
+          MODE: ${{ inputs.mode || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, '[osworld-full]') && 'smoke') || 'full' }}
           CONCURRENCY: ${{ inputs.concurrency || '12' }}
           NEMOCUA_REF: ${{ github.ref_name }}
           NEMOCUA_SHA: ${{ github.sha }}
-        run: bash "$HOME/osworld/september-2026-osworld-1.0/scripts/launch/weekly_run.sh" "$GITHUB_WORKSPACE" "$MODE" "$CONCURRENCY"
+        # exec: the script itself gets the cancel signal, so it can stop the run and its VMs cleanly.
+        run: exec bash "$HOME/osworld/september-2026-osworld-1.0/scripts/launch/weekly_run.sh" "$GITHUB_WORKSPACE" "$MODE" "$CONCURRENCY"
