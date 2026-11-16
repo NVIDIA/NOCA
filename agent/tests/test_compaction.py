@@ -874,6 +874,39 @@ class RequestSizeCompactionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('context_compacted', names)
         self.assertFalse(self.compactor.summary_disabled)
 
+    async def test_failed_summary_accepts_pruning_that_meets_the_media_limit(self):
+        async def failing(prefix):
+            from noca_agent.compaction import CompactionError
+            raise CompactionError('context_compaction_failed')
+        self.compactor.summarize = failing
+        # Older screenshots total 15 MB and the latest one is 12 MB: pruning leaves 12 MB, above the
+        # half-limit compaction target but within MAX_IMAGE_BYTES, so it is used.
+        messages = screenshot_history(3, 5_000_000)
+        messages.extend([ModelResponse(parts=[ToolCallPart('computer', {'action': 'screenshot'}, 'last')]),
+                         ModelRequest(parts=[ToolReturnPart('computer', {'state_id': 'last'}, 'last'),
+                                             UserPromptPart(['Screenshot:', BinaryContent(b'x' * 12_000_000, media_type='image/png')])])])
+        self.assertGreater(image_bytes(messages), MAX_IMAGE_BYTES)
+        result = await self.compactor.process(None, messages)
+        self.assertGreater(image_bytes(result), MAX_IMAGE_BYTES / 2)
+        self.assertLessEqual(image_bytes(result), MAX_IMAGE_BYTES)
+        self.assertIn('context_images_pruned', [name for name, _ in self.events])
+
+    async def test_successful_summary_resets_the_failure_count(self):
+        async def failing(prefix):
+            from noca_agent.compaction import CompactionError
+            raise CompactionError('context_compaction_failed')
+        working = self.compactor.summarize
+        # Failures separated by a success never add up to MAX_SUMMARY_FAILURES.
+        for _ in range(2):
+            for _ in range(MAX_SUMMARY_FAILURES - 1):
+                self.compactor.summarize = failing
+                await self.compactor.process(None, screenshot_history(17, 1_500_000))
+            self.compactor.summarize = working
+            await self.compactor.process(None, screenshot_history(17, 1_500_000))
+            self.assertEqual(self.compactor.summary_failures, 0)
+        self.assertFalse(self.compactor.summary_disabled)
+        self.assertEqual([name for name, _ in self.events].count('context_compacted'), 2)
+
     async def test_after_repeated_summary_failures_screenshots_are_still_bounded(self):
         async def failing(prefix):
             from noca_agent.compaction import CompactionError

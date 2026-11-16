@@ -299,6 +299,8 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         last = [part for message in calls[2] for part in message.parts]
         self.assertTrue(any("cut off at the output token limit" in str(getattr(part, "content", "")) for part in last))
         self.assertFalse(isinstance(calls[2][-1], ModelResponse) and calls[2][-1].finish_reason == "length")
+        self.assertFalse(any(isinstance(part, ToolCallPart) and part.tool_call_id == "cut"
+                             for message in calls[2] for part in message.parts))
         self.assertEqual([e["attempt"] for e in events if e.get("event") == "output_truncated_retry"], [1])
 
     async def test_repeated_cut_off_fails_the_step_after_bounded_retries(self):
