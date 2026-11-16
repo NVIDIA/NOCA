@@ -37,6 +37,10 @@ jobs:
       || startsWith(github.event.head_commit.message, '[osworld-full]')
       || startsWith(github.event.head_commit.message, '[osworld-smoke]'))
     runs-on: [self-hosted, osworld]
+    # The model gateway key is the environment secret NVIDIA_API_KEY. Limit the environment's
+    # deployment branches so only approved branches can read it. Without the secret, the host
+    # falls back to its AWS Secrets Manager key.
+    environment: model-gateway
     # One run at a time on the host. Job level, so skipped pushes never queue behind a run.
     concurrency:
       group: osworld-weekly
@@ -54,5 +58,6 @@ jobs:
           CONCURRENCY: ${{ inputs.concurrency || '12' }}
           NEMOCUA_REF: ${{ github.ref_name }}
           NEMOCUA_SHA: ${{ github.sha }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         # exec: the script itself gets the cancel signal, so it can stop the run and its VMs cleanly.
         run: exec bash "$HOME/osworld/september-2026-osworld-1.0/scripts/launch/weekly_run.sh" "$GITHUB_WORKSPACE" "$MODE" "$CONCURRENCY"
