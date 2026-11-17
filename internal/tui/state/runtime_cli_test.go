@@ -1892,3 +1892,37 @@ func TestRouterRouteUpdateOperationIncludesCapability(t *testing.T) {
 		t.Fatalf("update args have wrong positional/ordering: %v", op.Args)
 	}
 }
+
+func TestRuntimeTerminalBridgeEventRemainsLast(t *testing.T) {
+	for range 100 {
+		runtime := NewRuntime(RuntimeOptions{})
+		runtime.snap.Tasks = []Task{{RunID: "task"}}
+		channel := make(chan BridgeEvent, 8)
+		runtime.bridgeCh["task"] = channel
+		start := make(chan struct{})
+		var publishers sync.WaitGroup
+		for i := range 5 {
+			publishers.Go(func() {
+				<-start
+				runtime.emitTaskEvent("task", BridgeEvent{Kind: "task.progress", Payload: map[string]any{"publisher": i}})
+			})
+		}
+		publishers.Go(func() {
+			<-start
+			runtime.emitTaskEvent("task", BridgeEvent{Kind: "task.canceled", Terminal: true, ExitCode: 130})
+		})
+		close(start)
+		publishers.Wait()
+		runtime.finishLiveTask("task")
+		terminal := false
+		for event := range channel {
+			if terminal {
+				t.Fatalf("event %s arrived after terminal event", event.Kind)
+			}
+			terminal = event.Terminal
+		}
+		if !terminal {
+			t.Fatal("terminal event was lost")
+		}
+	}
+}

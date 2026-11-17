@@ -400,9 +400,9 @@ func harnessStatePhase(state string) string {
 func (s *Runtime) emitTaskEvent(runID string, evt BridgeEvent) {
 	now := time.Now().UTC()
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	ch := s.bridgeCh[runID]
 	if ch == nil {
-		s.mu.Unlock()
 		return
 	}
 	if evt.RunID == "" {
@@ -419,10 +419,8 @@ func (s *Runtime) emitTaskEvent(runID string, evt BridgeEvent) {
 	}
 
 	if s.updateTaskForEventLocked(runID, evt, now) {
-		s.mu.Unlock()
 		return
 	}
-	s.mu.Unlock()
 
 	select {
 	case ch <- evt:
@@ -475,10 +473,10 @@ func (s *Runtime) updateTaskForEventLocked(runID string, evt BridgeEvent, now ti
 
 func (s *Runtime) finishLiveTask(runID string) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	ch := s.bridgeCh[runID]
 	delete(s.bridgeCh, runID)
 	delete(s.bridgeCx, runID)
-	s.mu.Unlock()
 	if ch != nil {
 		close(ch)
 	}
