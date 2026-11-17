@@ -172,12 +172,13 @@ const taskControls = (() => {
       });
       throw error;
     } finally {
-      await refreshDetail(true);
       if (finished) {
         busy.delete(agent.id);
         remember();
       }
       updateBusy();
+      // A task-data refresh must not hold a completed operation open.
+      refreshDetail(true);
       refresh(true);
     }
   }

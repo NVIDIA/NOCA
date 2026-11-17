@@ -159,6 +159,57 @@ async function checkMissingOperation(page) {
   await page.unroute("**/api/operations/*");
 }
 
+async function checkSlowDetailCleanup(page) {
+  let release;
+  let readStarted;
+  const hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const started = new Promise((resolve) => {
+    readStarted = resolve;
+  });
+  const pattern = "**/api/agents/native-agent/tasks/control-flow";
+  await page.route(pattern, async (route) => {
+    readStarted();
+    await hold;
+    await route.continue();
+  });
+  try {
+    await page
+      .getByRole("button", { name: "Send correction", exact: true })
+      .click();
+    await page
+      .getByLabel("Correction", { exact: true })
+      .fill("Refresh regression correction.");
+    await page
+      .locator("#action-dialog")
+      .getByRole("button", { name: "Send correction", exact: true })
+      .click();
+    await started;
+    await page.waitForFunction(
+      () =>
+        !document.querySelector("#action-dialog").open &&
+        JSON.parse(sessionStorage.getItem("nemocua-portal-operations") || "[]")
+          .length === 0,
+      null,
+      { timeout: 5000 },
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Send correction", exact: true })
+        .isEnabled(),
+      true,
+    );
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await page
+    .locator("#task-dialog")
+    .getByText("Refresh regression correction.", { exact: false })
+    .waitFor();
+}
+
 async function main() {
   const browser = await chromium.launch({
     headless: true,
@@ -194,6 +245,7 @@ async function main() {
     await checkMissingOperation(page);
     expectPollingErrors = false;
     await startTask(page, "control-flow");
+    await checkSlowDetailCleanup(page);
     const reply = page.getByLabel("Your answer", { exact: true });
     await reply.fill("draft label");
     await reply.focus();
@@ -309,7 +361,7 @@ async function main() {
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.deepEqual(errors, []);
     console.log(
-      "Control browser checks passed: start, feedback and continue, exact approval arguments, approve, deny, pause, resume, correction, stop confirmation, drafts, errors, runtime policy, and status recovery across reload without replay, and missing-operation cleanup.",
+      "Control browser checks passed: start, feedback and continue, exact approval arguments, approve, deny, pause, resume, correction, stop confirmation, drafts, errors, runtime policy, and status recovery across reload without replay, missing-operation cleanup, and action cleanup during a stalled detail refresh.",
     );
   } finally {
     await browser.close();
