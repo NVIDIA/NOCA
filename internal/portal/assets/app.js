@@ -76,11 +76,15 @@ async function api(path, options = {}) {
   });
   if (!response.ok) {
     if (response.status === 401)
-      throw new Error(
-        "Open the complete link printed by nemocua portal to connect this browser.",
+      throw Object.assign(
+        new Error(
+          "Open the complete link printed by nemocua portal to connect this browser.",
+        ),
+        { status: response.status },
       );
-    throw new Error(
-      (await response.text()).trim() || "Cannot read agent data.",
+    throw Object.assign(
+      new Error((await response.text()).trim() || "Cannot read agent data."),
+      { status: response.status },
     );
   }
   return response.status === 204 ? null : response.json();

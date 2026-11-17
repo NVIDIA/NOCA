@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -169,5 +170,25 @@ func TestApprovalDisplayPreservesExactNumbersAndOverwritesUntrustedDisplay(t *te
 	}
 	if !strings.Contains(string(result), "9007199254740993") || !strings.Contains(string(result), "0.10") || strings.Contains(string(result), "forged") {
 		t.Fatalf("display=%s", result)
+	}
+}
+
+func TestOperationCapacityRejectsBeforeDispatch(t *testing.T) {
+	server := New(monitorStub{})
+	t.Cleanup(server.cancelControls)
+	server.Controls = controlFunc(func(context.Context, Action) (ActionResult, error) {
+		t.Error("capacity rejection dispatched an action")
+		return ActionResult{}, nil
+	})
+	for i := range 4096 {
+		id := fmt.Sprintf("existing-%d", i)
+		server.ops.items[id] = Operation{ID: id, State: "running"}
+	}
+	response := sendControl(server, controlRequest(server, `{"action":"pause","task_id":"t1"}`, "rejected"))
+	if response.Code != http.StatusTooManyRequests {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	if _, exists := server.ops.items["rejected"]; exists {
+		t.Fatal("rejected operation was accepted")
 	}
 }

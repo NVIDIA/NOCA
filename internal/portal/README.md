@@ -50,3 +50,8 @@ MCP broker supplies authoritative approval details. Argument display strings are
 formatted with Go `json.Number` to preserve values that JavaScript cannot
 represent exactly. Task response forms retain drafts and cursor position across
 background refreshes. Start/correction dialogs retain input after an error.
+
+If action status polling fails, the browser retains the operation ID and retries
+status reads, including after a page reload. It does not replay the action.
+Sandbox linking uses the operation context for policy locks, configuration
+repair and relay reconciliation, so cancellation also reaches these steps.

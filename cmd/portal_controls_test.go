@@ -27,7 +27,7 @@ func testPortalController(calls *[]string) *portalTaskController {
 func TestPortalResumeUsesSavedTaskDirectoryAndExistingCLIPath(t *testing.T) {
 	installTaskSandboxRecord(t, sandbox.Record{ID: "agent", AgentRuntime: "codex", LinkedVM: "vm-alpha", ActiveTaskRunsDir: "/tmp/custom-runs"})
 	stubManagedGatewayManifest(t)
-	installSuccessfulTaskLinker(t, "agent")
+	linker := installSuccessfulTaskLinker(t, "agent")
 	runtime := &fakeGatewayRuntime{currentAgent: true, results: []openshell.Result{
 		{Stdout: `{"tasks":[{"task_id":"t1","status":"paused"}]}`},
 		{Stdout: `{"task_id":"t1","status":"paused"}`},
@@ -40,6 +40,9 @@ func TestPortalResumeUsesSavedTaskDirectoryAndExistingCLIPath(t *testing.T) {
 	t.Cleanup(func() { resolveGatewayRuntime = old })
 	if err := runPortalTaskAction(t.Context(), portal.Action{AgentID: "agent", TaskID: "t1", Kind: "resume"}); err != nil {
 		t.Fatal(err)
+	}
+	if linker.gotEnsureContext != t.Context() {
+		t.Fatal("portal resume did not pass its operation context to linking")
 	}
 	for _, args := range runtime.argsHistory {
 		if !strings.Contains(strings.Join(args, " "), "/tmp/custom-runs") {

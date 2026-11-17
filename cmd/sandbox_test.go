@@ -1140,17 +1140,18 @@ func (f *fakeGatewayRuntime) CurrentCompatibility() openshell.Compatibility {
 }
 
 type fakeSandboxLinker struct {
-	linkResult    sandbox.LinkResult
-	linkErr       error
-	unlinkResult  sandbox.UnlinkResult
-	unlinkErr     error
-	suggestion    sandbox.Suggestion
-	suggestErr    error
-	ensureRecord  sandbox.Record
-	ensureErr     error
-	gotLink       []string
-	gotUnlink     string
-	gotEnsureTask string
+	linkResult       sandbox.LinkResult
+	linkErr          error
+	unlinkResult     sandbox.UnlinkResult
+	unlinkErr        error
+	suggestion       sandbox.Suggestion
+	suggestErr       error
+	ensureRecord     sandbox.Record
+	ensureErr        error
+	gotLink          []string
+	gotUnlink        string
+	gotEnsureTask    string
+	gotEnsureContext context.Context
 }
 
 func (f *fakeSandboxLinker) Link(_ context.Context, sandboxID, vmID string) (sandbox.LinkResult, error) {
@@ -1167,8 +1168,9 @@ func (f *fakeSandboxLinker) SuggestVM() (sandbox.Suggestion, error) {
 	return f.suggestion, f.suggestErr
 }
 
-func (f *fakeSandboxLinker) EnsureLinkedForTask(sandboxID string) (sandbox.Record, error) {
+func (f *fakeSandboxLinker) EnsureLinkedForTask(ctx context.Context, sandboxID string) (sandbox.Record, error) {
 	f.gotEnsureTask = sandboxID
+	f.gotEnsureContext = ctx
 	return f.ensureRecord, f.ensureErr
 }
 

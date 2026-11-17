@@ -121,6 +121,11 @@ func assertFixtureActions(t *testing.T, actions []Action) {
 	kinds := map[string]int{}
 	for _, a := range actions {
 		kinds[a.Kind]++
+		if a.Kind == "respond" && a.RequestID == "question-1" {
+			if a.Message != "blue" || (a.TaskID != "control-flow" && a.TaskID != "deny-flow") {
+				t.Errorf("unexpected recorded feedback: %+v", a)
+			}
+		}
 		if a.Kind == "start" && a.ApproveTools {
 			t.Error("manual approval task unexpectedly disabled approvals")
 		}

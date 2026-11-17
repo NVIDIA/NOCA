@@ -38,7 +38,7 @@ func TestLinkReconcilesRelayAfterConfiguration(t *testing.T) {
 	if _, err := linker.Link(t.Context(), "sandbox", "vm"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := linker.EnsureLinkedForTask("sandbox"); err != nil {
+	if _, err := linker.EnsureLinkedForTask(t.Context(), "sandbox"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := linker.Unlink(t.Context(), "sandbox"); err != nil {

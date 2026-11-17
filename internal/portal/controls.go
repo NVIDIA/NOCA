@@ -184,7 +184,7 @@ func (s *Server) acceptAction(w http.ResponseWriter, action Action, id string) {
 	}
 	s.ops.prune()
 	if len(s.ops.items) >= 4096 {
-		http.Error(w, "Operation history is full. Wait before sending another action.", http.StatusServiceUnavailable)
+		http.Error(w, "Operation history is full. Wait before sending another action.", http.StatusTooManyRequests)
 		return
 	}
 	operation := Operation{ID: id, AgentID: action.AgentID, TaskID: action.TaskID,

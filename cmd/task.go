@@ -343,7 +343,7 @@ func runTaskStart(cmd *cobra.Command, target string) error {
 	if client.AgentRuntime == sandboxpkg.RuntimeCodex && cmd.Flags().Changed(approveToolsFlagName) {
 		return fmt.Errorf("--approve-tools cannot be used with a Codex sandbox: Codex tools are approved by default (no approval prompts); omit the flag")
 	}
-	if err := ensureLinkedTarget(target); err != nil {
+	if err := ensureLinkedTarget(cmd.Context(), target); err != nil {
 		return err
 	}
 	taskID := mustGetString(cmd, taskIDFlagName)
@@ -481,7 +481,7 @@ func runTaskInject(cmd *cobra.Command, target string) error {
 }
 
 func runTaskView(cmd *cobra.Command, target string) error {
-	if _, err := ensureLinkedLiteSandbox(target); err != nil {
+	if _, err := ensureLinkedLiteSandbox(cmd.Context(), target); err != nil {
 		return err
 	}
 	client, err := newHarnessClient(target)
@@ -514,7 +514,7 @@ func runTaskSend(cmd *cobra.Command, target string) error {
 	if err := harnesscli.ValidateLiteRequest(req); err != nil {
 		return err
 	}
-	if err := ensureLinkedTarget(target); err != nil {
+	if err := ensureLinkedTarget(cmd.Context(), target); err != nil {
 		return err
 	}
 	client, err := newHarnessClient(target)
@@ -529,7 +529,7 @@ func runTaskSend(cmd *cobra.Command, target string) error {
 }
 
 func runTaskSessionStart(cmd *cobra.Command, target string) error {
-	if _, err := ensureLinkedLiteSandbox(target); err != nil {
+	if _, err := ensureLinkedLiteSandbox(cmd.Context(), target); err != nil {
 		return err
 	}
 	client, err := newHarnessClient(target)
@@ -577,7 +577,7 @@ func runTaskSessionTerminate(cmd *cobra.Command, target string) error {
 	if err := harnesscli.ValidateLiteSessionTerminate(opts); err != nil {
 		return err
 	}
-	if err := ensureLinkedTarget(target); err != nil {
+	if err := ensureLinkedTarget(cmd.Context(), target); err != nil {
 		return err
 	}
 	client, err := newHarnessClient(target)
@@ -727,21 +727,21 @@ func addTaskIDFlag(command *cobra.Command, required bool) {
 	}
 }
 
-func ensureLinkedTarget(target string) error {
+func ensureLinkedTarget(ctx context.Context, target string) error {
 	linker, err := newSandboxLinker()
 	if err != nil {
 		return err
 	}
-	_, err = linker.EnsureLinkedForTask(target)
+	_, err = linker.EnsureLinkedForTask(ctx, target)
 	return err
 }
 
-func ensureLinkedLiteSandbox(target string) (sandbox.Record, error) {
+func ensureLinkedLiteSandbox(ctx context.Context, target string) (sandbox.Record, error) {
 	record, err := ensureLiteSandbox(target)
 	if err != nil {
 		return sandbox.Record{}, err
 	}
-	if err := ensureLinkedTarget(target); err != nil {
+	if err := ensureLinkedTarget(ctx, target); err != nil {
 		return sandbox.Record{}, err
 	}
 	return record, nil

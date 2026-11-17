@@ -13,7 +13,7 @@ async function waitActions(page) {
   );
 }
 
-async function startTask(page, id) {
+async function prepareStartTask(page, id) {
   await page
     .locator(".agent-card")
     .filter({
@@ -31,10 +31,14 @@ async function startTask(page, id) {
       .isChecked(),
     false,
   );
-  await page
+  return page
     .locator("#action-dialog")
-    .getByRole("button", { name: "Start task", exact: true })
-    .click();
+    .getByRole("button", { name: "Start task", exact: true });
+}
+
+async function startTask(page, id) {
+  const submit = await prepareStartTask(page, id);
+  await submit.click();
   await page.locator("#task-title").filter({ hasText: id }).waitFor();
   await page
     .getByText("Which label: blue or green?", { exact: true })
@@ -55,6 +59,44 @@ async function answer(page) {
   );
 }
 
+async function checkOperationRecovery(page) {
+  let blocked = true;
+  let submissions = 0;
+  await page.route("**/api/agents/*/actions", async (route) => {
+    submissions++;
+    await route.continue();
+  });
+  await page.route("**/api/operations/*", async (route) => {
+    if (blocked) await route.abort("failed");
+    else await route.continue();
+  });
+  const submit = await prepareStartTask(page, "recovery-flow");
+  await submit.click();
+  const checkRetained = () =>
+    page.waitForFunction(
+      () =>
+        document
+          .querySelector("#operations")
+          .textContent.includes("Action status is unknown") &&
+        JSON.parse(
+          sessionStorage.getItem("nemocua-portal-operations") || "[]",
+        ).some((operation) => operation.task_id === "recovery-flow"),
+    );
+  await checkRetained();
+  await page.reload();
+  await checkRetained();
+  blocked = false;
+  await page.clock.fastForward(3000);
+  await page.waitForFunction(
+    () =>
+      JSON.parse(sessionStorage.getItem("nemocua-portal-operations") || "[]")
+        .length === 0,
+  );
+  assert.equal(submissions, 1, "reload must not replay the task action");
+  await page.unroute("**/api/agents/*/actions");
+  await page.unroute("**/api/operations/*");
+}
+
 async function main() {
   const browser = await chromium.launch({
     headless: true,
@@ -68,12 +110,23 @@ async function main() {
     });
     await page.clock.install();
     const errors = [];
+    let expectPollingErrors = false;
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
+      if (
+        message.type() === "error" &&
+        !(
+          expectPollingErrors &&
+          message.text() === "Failed to load resource: net::ERR_FAILED"
+        )
+      )
+        errors.push(message.text());
     });
     await page.goto(process.argv[2]);
     await page.locator("#stat-agents").filter({ hasText: "2" }).waitFor();
+    expectPollingErrors = true;
+    await checkOperationRecovery(page);
+    expectPollingErrors = false;
     await startTask(page, "control-flow");
     const reply = page.getByLabel("Your answer", { exact: true });
     await reply.fill("draft label");
@@ -190,7 +243,7 @@ async function main() {
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.deepEqual(errors, []);
     console.log(
-      "Control browser checks passed: start, feedback and continue, exact approval arguments, approve, deny, pause, resume, correction, stop confirmation, drafts, errors, and runtime policy.",
+      "Control browser checks passed: start, feedback and continue, exact approval arguments, approve, deny, pause, resume, correction, stop confirmation, drafts, errors, runtime policy, and status recovery across reload without replay.",
     );
   } finally {
     await browser.close();

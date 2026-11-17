@@ -85,10 +85,20 @@ const taskControls = (() => {
     notification(operation);
     while (operation.state === "running") {
       await new Promise((resolve) => setTimeout(resolve, 500));
-      operation = await api(
-        "/api/operations/" + encodeURIComponent(operation.id),
-      );
-      notification(operation);
+      try {
+        operation = await api(
+          "/api/operations/" + encodeURIComponent(operation.id),
+        );
+        notification(operation);
+      } catch (error) {
+        notification({
+          ...operation,
+          message:
+            "Action status is unknown. Retrying status checks; do not send the action again.",
+          warning: error.message,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
     }
     return operation;
   }
@@ -107,20 +117,32 @@ const taskControls = (() => {
     busy.set(agent.id, pending);
     remember();
     updateBusy();
+    let finished = false;
     try {
-      const accepted = await api(
-        `/api/agents/${encodeURIComponent(agent.id)}/actions`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-NemoCUA-Action": actionToken,
-            "Idempotency-Key": id,
+      let accepted;
+      try {
+        accepted = await api(
+          `/api/agents/${encodeURIComponent(agent.id)}/actions`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-NemoCUA-Action": actionToken,
+              "Idempotency-Key": id,
+            },
+            body: JSON.stringify(action),
           },
-          body: JSON.stringify(action),
-        },
-      );
+        );
+      } catch (error) {
+        if (error.status >= 400 && error.status < 500 && error.status !== 408) {
+          finished = true;
+          throw error;
+        }
+        // The server may have accepted the action. Poll its ID without replaying it.
+        accepted = pending;
+      }
       const completed = await waitOperation(accepted);
+      finished = true;
       if (completed.state === "failed") throw new Error(completed.message);
       return completed;
     } catch (error) {
@@ -133,8 +155,10 @@ const taskControls = (() => {
       throw error;
     } finally {
       await refreshDetail(true);
-      busy.delete(agent.id);
-      remember();
+      if (finished) {
+        busy.delete(agent.id);
+        remember();
+      }
       updateBusy();
       refresh(true);
     }
@@ -158,21 +182,13 @@ const taskControls = (() => {
       )
         continue;
       busy.set(operation.agent_id, operation);
-      waitOperation(operation)
-        .catch((error) =>
-          notification({
-            ...operation,
-            state: "failed",
-            message: error.message,
-          }),
-        )
-        .finally(() => {
-          busy.delete(operation.agent_id);
-          remember();
-          updateBusy();
-          refresh();
-          refreshDetail();
-        });
+      waitOperation(operation).then(() => {
+        busy.delete(operation.agent_id);
+        remember();
+        updateBusy();
+        refresh();
+        refreshDetail();
+      });
     }
     updateBusy();
   }

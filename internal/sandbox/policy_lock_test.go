@@ -231,3 +231,33 @@ func TestSandboxPolicyLockUsesPrivateHashedPathAndPermissions(t *testing.T) {
 		t.Fatalf("lock directory mode = %#o, want 0700", got)
 	}
 }
+
+func TestEnsureLinkedForTaskHonorsDeadlineWhilePolicyLockHeld(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	lockPath, err := prepareSandboxPolicyLock("sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+	external := flock.New(lockPath)
+	if locked, err := external.TryLock(); err != nil || !locked {
+		t.Fatalf("hold external lock: %v", err)
+	}
+	defer func() {
+		if err := external.Unlock(); err != nil {
+			t.Error(err)
+		}
+	}()
+	linker := NewLinker(NewStore(filepath.Join(t.TempDir(), "sandboxes.yaml")), nil, &fakeRuntime{})
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := linker.EnsureLinkedForTask(ctx, "sandbox"); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("linking error = %v, want deadline exceeded", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("linking ignored its deadline while waiting for the policy lock")
+	}
+}
