@@ -52,6 +52,8 @@ represent exactly. Task response forms retain drafts and cursor position across
 background refreshes. Start/correction dialogs retain input after an error.
 
 If action status polling fails, the browser retains the operation ID and retries
-status reads, including after a page reload. It does not replay the action.
+status reads, including after a page reload. A missing operation record ends
+tracking with an unknown-outcome notice; inspect task state before sending
+another action. The browser does not replay the action.
 Sandbox linking uses the operation context for policy locks, configuration
 repair and relay reconciliation, so cancellation also reaches these steps.

@@ -97,6 +97,68 @@ async function checkOperationRecovery(page) {
   await page.unroute("**/api/operations/*");
 }
 
+async function checkMissingOperation(page) {
+  let submissions = 0;
+  await page.route("**/api/agents/*/actions", async (route) => {
+    submissions++;
+    await route.continue();
+  });
+  await page.route("**/api/operations/*", (route) =>
+    route.fulfill({
+      status: 404,
+      contentType: "text/plain",
+      body: "Operation record unavailable.",
+    }),
+  );
+  const submit = await prepareStartTask(page, "missing-flow");
+  await submit.click();
+  await page
+    .locator("#action-error")
+    .filter({ hasText: "Action outcome is unknown" })
+    .waitFor();
+  const checkCleared = () =>
+    page.waitForFunction(
+      () =>
+        document
+          .querySelector("#operations")
+          .textContent.includes("Action outcome is unknown") &&
+        JSON.parse(sessionStorage.getItem("nemocua-portal-operations") || "[]")
+          .length === 0,
+    );
+  await checkCleared();
+  assert.equal(
+    await page.getByLabel("Task ID", { exact: true }).inputValue(),
+    "missing-flow",
+  );
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      "nemocua-portal-operations",
+      JSON.stringify([
+        {
+          id: "expired-operation",
+          agent_id: "native-agent",
+          task_id: "expired-task",
+          action: "pause",
+          state: "running",
+        },
+      ]),
+    ),
+  );
+  await page.reload();
+  await checkCleared();
+  await page
+    .locator(".agent-card")
+    .filter({
+      has: page.getByRole("heading", { name: "native-agent", exact: true }),
+    })
+    .getByRole("button", { name: "Start task", exact: true })
+    .waitFor({ state: "visible" });
+  assert.equal(submissions, 1, "unknown outcome must not replay the action");
+  await page.unroute("**/api/agents/*/actions");
+  await page.unroute("**/api/operations/*");
+}
+
 async function main() {
   const browser = await chromium.launch({
     headless: true,
@@ -117,7 +179,10 @@ async function main() {
         message.type() === "error" &&
         !(
           expectPollingErrors &&
-          message.text() === "Failed to load resource: net::ERR_FAILED"
+          [
+            "Failed to load resource: net::ERR_FAILED",
+            "Failed to load resource: the server responded with a status of 404 (Not Found)",
+          ].includes(message.text())
         )
       )
         errors.push(message.text());
@@ -126,6 +191,7 @@ async function main() {
     await page.locator("#stat-agents").filter({ hasText: "2" }).waitFor();
     expectPollingErrors = true;
     await checkOperationRecovery(page);
+    await checkMissingOperation(page);
     expectPollingErrors = false;
     await startTask(page, "control-flow");
     const reply = page.getByLabel("Your answer", { exact: true });
@@ -243,7 +309,7 @@ async function main() {
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     assert.deepEqual(errors, []);
     console.log(
-      "Control browser checks passed: start, feedback and continue, exact approval arguments, approve, deny, pause, resume, correction, stop confirmation, drafts, errors, runtime policy, and status recovery across reload without replay.",
+      "Control browser checks passed: start, feedback and continue, exact approval arguments, approve, deny, pause, resume, correction, stop confirmation, drafts, errors, runtime policy, and status recovery across reload without replay, and missing-operation cleanup.",
     );
   } finally {
     await browser.close();

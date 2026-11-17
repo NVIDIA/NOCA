@@ -58,7 +58,11 @@ const taskControls = (() => {
     }
     notice.className =
       "notice operation " +
-      (operation.state === "failed" || operation.warning ? "error" : "");
+      (operation.state === "failed" ||
+      operation.state === "unknown" ||
+      operation.warning
+        ? "error"
+        : "");
     const text = `${operation.agent_id} / ${operation.task_id}: ${operation.message || operation.action + " in progress…"}`;
     notice.replaceChildren(element("span", "", text));
     if (operation.warning) notice.append(element("p", "", operation.warning));
@@ -91,6 +95,16 @@ const taskControls = (() => {
         );
         notification(operation);
       } catch (error) {
+        if (error.status === 404) {
+          operation = {
+            ...operation,
+            state: "unknown",
+            message:
+              "Action outcome is unknown because its operation record is unavailable. Refresh task state before sending another action.",
+          };
+          notification(operation);
+          return operation;
+        }
         notification({
           ...operation,
           message:
@@ -143,12 +157,16 @@ const taskControls = (() => {
       }
       const completed = await waitOperation(accepted);
       finished = true;
-      if (completed.state === "failed") throw new Error(completed.message);
+      if (completed.state !== "succeeded") {
+        throw Object.assign(new Error(completed.message), {
+          operationState: completed.state,
+        });
+      }
       return completed;
     } catch (error) {
       notification({
         ...pending,
-        state: "failed",
+        state: error.operationState || "failed",
         message:
           error.message + " Refresh task state before sending another action.",
       });
