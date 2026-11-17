@@ -23,7 +23,7 @@ go test -race ./internal/portal ./internal/harnesscli
 Run browser checks with the same test-only tool version as CI:
 
 ```bash
-npm install --prefix /tmp/portal-browser --ignore-scripts --no-audit --no-fund playwright@1.56.1
+npm install --prefix /tmp/portal-browser --ignore-scripts --no-audit --no-fund playwright@1.61.0
 /tmp/portal-browser/node_modules/.bin/playwright install chromium
 NEMOCUA_PORTAL_PLAYWRIGHT=/tmp/portal-browser/node_modules/playwright \
   go test ./internal/portal -run '^TestPortalBrowser$' -count=1 -v

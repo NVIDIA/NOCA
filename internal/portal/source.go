@@ -215,9 +215,12 @@ func (s *Source) Events(ctx context.Context, agentID, taskID string, after int) 
 	if err != nil {
 		return EventPage{}, err
 	}
-	page := EventPage{Events: []Event{}, Next: after}
+	page := EventPage{Next: after}
 	if err := json.Unmarshal(raw, &page); err != nil {
 		return page, err
+	}
+	if page.Events == nil {
+		return page, errors.New("missing event list")
 	}
 	for _, event := range page.Events {
 		delete(event.Data, "checkpoint")

@@ -172,3 +172,25 @@ func TestRegistryErrorIsNotAnEmptyWorkspace(t *testing.T) {
 		t.Fatal("registry failure was hidden")
 	}
 }
+
+func TestEventPayloadRequiresAnExplicitEventList(t *testing.T) {
+	for _, payload := range []string{`{}`, `{"events":null}`, `not json`, `{"events":[]}`} {
+		for _, after := range []int{0, 100} {
+			source := NewSource(registryStub{records: []sandbox.Record{{ID: "a"}}}, func(sandbox.Record) (TaskReader, error) {
+				return readerStub{events: func(int, int) (json.RawMessage, error) {
+					return json.RawMessage(payload), nil
+				}}, nil
+			})
+			page, err := source.Events(t.Context(), "a", "t1", after)
+			if payload != `{"events":[]}` {
+				if err == nil {
+					t.Fatalf("accepted malformed event payload %q", payload)
+				}
+				continue
+			}
+			if err != nil || page.Events == nil || len(page.Events) != 0 || page.Next != after {
+				t.Fatalf("empty event list: page=%+v err=%v", page, err)
+			}
+		}
+	}
+}

@@ -4,6 +4,17 @@
 const assert = require("node:assert/strict");
 const { chromium } = require(process.env.NEMOCUA_PORTAL_PLAYWRIGHT);
 
+async function poll(page) {
+  const response = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/agents",
+  );
+  await page.clock.fastForward(15000);
+  await response;
+  await page.waitForFunction(
+    () => !document.querySelector("#refresh").disabled,
+  );
+}
+
 async function main() {
   const browser = await chromium.launch({
     headless: true,
@@ -15,6 +26,7 @@ async function main() {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 1100 },
     });
+    await page.clock.install();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
@@ -30,6 +42,33 @@ async function main() {
     assert.equal(await page.locator(".agent-card").count(), 3);
     assert.equal(await page.locator("#stat-waiting").textContent(), "1");
     assert.equal(await page.locator("#tasks tr").count(), 25);
+    const firstTask = page.getByRole("button", {
+      name: "task-00",
+      exact: true,
+    });
+    await firstTask.focus();
+    const originalLink = await firstTask.elementHandle();
+    await poll(page);
+    assert.equal(
+      await originalLink.evaluate(
+        (node) => node.isConnected && node === document.activeElement,
+      ),
+      true,
+      "unchanged polls must retain the focused task link",
+    );
+    await page.route("**/api/agents", async (route) => {
+      const response = await route.fetch();
+      const snapshot = await response.json();
+      snapshot.agents[0].tasks[0].revision++;
+      await route.fulfill({ json: snapshot });
+    });
+    await poll(page);
+    assert.equal(
+      await firstTask.evaluate((node) => node === document.activeElement),
+      true,
+      "changed polls must restore focus to the same task",
+    );
+    await page.unroute("**/api/agents");
     await page.locator("#next").click();
     assert.match(await page.locator("#page-info").textContent(), /26–50 of 63/);
     await page.locator("#search").fill("task-62");
@@ -48,10 +87,38 @@ async function main() {
       .waitFor();
     await page.locator(".event summary").click();
     assert.equal(await page.evaluate(() => window.injected), undefined);
+    const eventPoll = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname.endsWith("/events") &&
+        url.searchParams.get("after") === "100"
+      );
+    });
+    await poll(page);
+    await eventPoll;
+    await page.waitForFunction(
+      () => !document.querySelector("#refresh-events").disabled,
+    );
+    assert.equal(
+      await page.locator(".event[open]").count(),
+      1,
+      "an empty event poll must keep expanded records open",
+    );
     await page.keyboard.press("Escape");
     assert.equal(
       await page.locator("#task-dialog").evaluate((dialog) => dialog.open),
       false,
+    );
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.dataset.focusKey === "task/linux-agent/task-01",
+    );
+    assert.equal(
+      await page
+        .getByRole("button", { name: "task-01", exact: true })
+        .evaluate((node) => node === document.activeElement),
+      true,
+      "closing a task after a refresh must restore keyboard focus",
     );
     await page.locator("#state-filter").selectOption("");
     await page.locator("#search").fill("onerror");
@@ -119,13 +186,30 @@ async function main() {
     await page.locator("#refresh").click();
     await page.getByText(/No registered agents yet/).waitFor();
     assert.equal(await page.locator("#tasks tr").count(), 0);
+    await page.unroute("**/api/agents");
+    await page.route("**/api/agents", (route) =>
+      route.fulfill({ status: 502, body: "Agent connection failed" }),
+    );
+    await page.locator("#refresh").click();
+    await page
+      .locator("#error")
+      .filter({ hasText: "Agent connection failed" })
+      .waitFor();
+    await page.unroute("**/api/agents");
+    await page.route("**/api/agents", (route) =>
+      route.fulfill({
+        json: { agents: [], checked_at: new Date().toISOString() },
+      }),
+    );
+    await page.locator("#refresh").click();
+    await page.getByText(/No registered agents yet/).waitFor();
     // Expected failed HTTP responses are logged by Chromium itself.
     const unexpected = errors.filter(
       (message) => !message.includes("502 (Bad Gateway)"),
     );
     assert.deepEqual(unexpected, []);
     console.log(
-      "Browser checks passed: authentication, agents, search, filters, pagination, task details, events, XSS, mobile, stale and empty states.",
+      "Browser checks passed: authentication, agents, search, filters, pagination, task details, event cursors, automatic polling, keyboard focus, XSS, mobile, stale and empty states.",
     );
   } finally {
     await browser.close();

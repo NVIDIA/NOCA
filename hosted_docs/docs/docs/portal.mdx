@@ -31,7 +31,8 @@ Lite sandboxes appear with a note that they have no persisted agent tasks.
   final result, pending questions or approvals, and missing artifact paths.
 - Expand **Events** to load the latest 100 events. Later reads use an event
   cursor. The browser keeps up to 300 loaded events, with the newest first.
-  Use `nemocua task events` for earlier history.
+  Use `nemocua task events <sandbox> --task-id <task>` for earlier history.
+  Omit `--limit` to return the full event log.
 
 The portal refreshes every 15 seconds while its browser tab is visible. Task
 details and expanded events refresh while they are open. An unavailable agent

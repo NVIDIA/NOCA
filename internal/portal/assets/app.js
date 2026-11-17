@@ -10,6 +10,7 @@ let page = 0;
 let refreshing = false;
 let selected = null;
 let previousFocus = null;
+let lastSnapshot = null;
 
 // Agent text is always inserted as text, including model output and event data.
 function element(tag, className = "", text = "") {
@@ -94,6 +95,17 @@ function vmName(agent) {
   return agent.vm_name || agent.vm || "No linked VM";
 }
 
+function restoreFocus(reference) {
+  const target = reference?.isConnected
+    ? reference
+    : [...document.querySelectorAll("[data-focus-key]")].find(
+        (node) =>
+          reference?.dataset?.focusKey &&
+          node.dataset.focusKey === reference.dataset.focusKey,
+      );
+  target?.focus({ preventScroll: true });
+}
+
 function renderStats() {
   const tasks = taskRows();
   const reachable = agents.filter((agent) => agent.available).length;
@@ -146,6 +158,7 @@ function renderAgents() {
       ),
     );
     const view = element("button", "button", "View work →");
+    view.dataset.focusKey = `agent/${agent.id}`;
     view.type = "button";
     view.addEventListener("click", () => {
       $("agent-filter").value = agent.id;
@@ -205,6 +218,7 @@ function renderTasks() {
       const row = element("tr");
       const titleCell = element("td");
       const link = element("button", "task-link", task.task_id);
+      link.dataset.focusKey = `task/${agent.id}/${task.task_id}`;
       link.type = "button";
       link.addEventListener("click", () => openTask(agent, task));
       titleCell.append(
@@ -244,10 +258,19 @@ async function refresh() {
   $("refresh").disabled = true;
   try {
     const data = await api("/api/agents");
+    // Check times change on every poll, even when the saved work is unchanged.
+    const snapshot = JSON.stringify(
+      data.agents.map(({ checked_at, ...agent }) => agent),
+    );
+    const focused = document.activeElement;
     agents = data.agents;
-    renderStats();
-    renderAgents();
-    renderTasks();
+    if (snapshot !== lastSnapshot) {
+      renderStats();
+      renderAgents();
+      renderTasks();
+      lastSnapshot = snapshot;
+      if (!focused.isConnected) restoreFocus(focused);
+    }
     showError("error", "");
     $("updated").textContent =
       `Updated ${new Date(data.checked_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
@@ -258,7 +281,8 @@ async function refresh() {
         (agents.length ? " Showing the last successful snapshot." : ""),
     );
     $("updated").textContent = "Refresh failed";
-    if (!agents.length)
+    if (!agents.length) {
+      lastSnapshot = null;
       $("agent-grid").replaceChildren(
         element(
           "div",
@@ -266,6 +290,7 @@ async function refresh() {
           "Agent data is unavailable. Check the connection, then refresh.",
         ),
       );
+    }
   } finally {
     refreshing = false;
     $("refresh").disabled = false;
@@ -538,7 +563,7 @@ $("close-task").addEventListener("click", () => $("task-dialog").close());
 $("task-dialog").addEventListener("close", () => {
   selected?.abort.abort();
   selected = null;
-  if (previousFocus?.isConnected) previousFocus.focus();
+  restoreFocus(previousFocus);
 });
 $("refresh").addEventListener("click", () => {
   refresh();

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 )
 
 type browserFixture struct{}
@@ -25,7 +26,7 @@ func (browserFixture) Overview(context.Context) ([]Agent, error) {
 	tasks[2].State = "failed"
 	tasks[3].Query = `<img src=x onerror="window.injected=true">`
 	return []Agent{
-		{ID: "linux-agent", Runtime: "native", VMName: "Linux desktop", Available: true, Tasks: tasks},
+		{ID: "linux-agent", Runtime: "native", VMName: "Linux desktop", Available: true, Tasks: tasks, CheckedAt: time.Now().UTC()},
 		{ID: "windows-agent", Runtime: "codex", VMName: "Windows", Available: true, Tasks: []Task{}},
 		{ID: "offline-agent", Runtime: "native", Error: "Cannot read tasks.", Tasks: []Task{}},
 	}, nil
@@ -41,7 +42,10 @@ func (browserFixture) Task(_ context.Context, _, id string) (TaskDetail, error) 
 	}, nil
 }
 
-func (browserFixture) Events(context.Context, string, string, int) (EventPage, error) {
+func (browserFixture) Events(_ context.Context, _, _ string, after int) (EventPage, error) {
+	if after >= 100 {
+		return EventPage{Events: []Event{}, Next: after}, nil
+	}
 	return EventPage{Events: []Event{{Seq: 100, Kind: "audit", Data: map[string]any{"event": "tool_finished", "text": "<script>window.injected=true</script>"}}}, Next: 100}, nil
 }
 
