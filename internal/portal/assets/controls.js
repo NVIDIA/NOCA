@@ -536,6 +536,7 @@ const taskControls = (() => {
   return {
     configure,
     authorize,
+    authHeaders: () => (actionToken ? { "X-NemoCUA-Action": actionToken } : {}),
     agentButtons,
     taskActions,
     requestForm,

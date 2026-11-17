@@ -34,6 +34,15 @@ async function main() {
     });
     await page.goto(process.argv[2]);
     await page.locator("#stat-agents").filter({ hasText: "2" }).waitFor();
+    const cookieOnly = await page.request.get(
+      new URL("/api/agents", page.url()).href,
+    );
+    assert.equal(
+      cookieOnly.status(),
+      403,
+      "a cookie alone must not authorize monitoring reads",
+    );
+    await page.locator("#stat-agents").filter({ hasText: "2" }).waitFor();
     assert.equal(
       new URL(page.url()).hash,
       "",

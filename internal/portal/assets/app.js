@@ -73,6 +73,7 @@ async function api(path, options = {}) {
     credentials: "same-origin",
     cache: "no-store",
     ...options,
+    headers: { ...taskControls.authHeaders(), ...options.headers },
   });
   if (!response.ok) {
     if (response.status === 401)

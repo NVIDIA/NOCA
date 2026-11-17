@@ -82,13 +82,14 @@ controls. Use `nemocua vm dashboard` for VM desktops.
 
 ## Access
 
-The portal binds only to loopback addresses. The URL contains an access token
-in its fragment. The browser exchanges it for an HTTP-only session cookie and
-removes it from the address bar. Login also grants an origin-scoped action token
-for task controls. A browser with monitoring access can reopen the complete link
-to enable controls. Treat the printed link as a credential. Sessions
-end when the portal process stops. A page reload in the same browser keeps the
-session while that process runs.
+The portal binds only to loopback addresses. The printed URL contains an access
+token in its fragment. The browser exchanges it for an HTTP-only session cookie
+and a token used in API request headers, then removes the fragment from the
+address bar. The API token stays in storage scoped to the portal origin and tab.
+A cookie alone cannot read task data, even if another service on a different
+loopback port receives it. Open the complete printed link to connect a browser.
+Treat the link as a credential. Sessions end when the portal process stops.
+A page reload in the same tab keeps access while that process runs.
 
 All assets ship with the CLI. The portal does not load scripts, fonts, or styles
 from external services. Task text and model output are displayed as text. It does

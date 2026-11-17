@@ -124,6 +124,11 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "open the portal link printed by nemocua portal", http.StatusUnauthorized)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/session" &&
+			subtle.ConstantTimeCompare([]byte(r.Header.Get("X-NemoCUA-Action")), []byte(s.actionToken)) != 1 {
+			http.Error(w, "Open the complete link printed by nemocua portal to connect this browser.", http.StatusForbidden)
+			return
+		}
 		s.mux.ServeHTTP(w, r)
 	})
 }

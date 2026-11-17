@@ -57,3 +57,7 @@ tracking with an unknown-outcome notice; inspect task state before sending
 another action. The browser does not replay the action.
 Sandbox linking uses the operation context for policy locks, configuration
 repair and relay reconciliation, so cancellation also reaches these steps.
+
+Monitoring reads require the session cookie and the login-issued token header.
+Cookies are shared across ports; the token stays in origin-scoped sessionStorage
+so a cookie received by another loopback service does not grant read access.

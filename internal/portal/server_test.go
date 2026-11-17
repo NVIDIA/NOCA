@@ -34,6 +34,7 @@ func portalRequest(s *Server, method, path string, authenticated bool) *httptest
 	r := httptest.NewRequest(method, "http://127.0.0.1:8087"+path, nil)
 	if authenticated {
 		r.AddCookie(&http.Cookie{Name: cookieName, Value: s.session})
+		r.Header.Set("X-NemoCUA-Action", s.actionToken)
 	}
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
@@ -154,5 +155,18 @@ func TestRunPrintsLocalAccessLinkAndClosesOnCancellation(t *testing.T) {
 	if err == nil {
 		_ = connection.Close()
 		t.Fatal("server still listening after cancellation")
+	}
+}
+
+func TestMonitoringCookieAloneCannotAuthorizeReads(t *testing.T) {
+	server := New(monitorStub{agents: []Agent{}})
+	for _, endpoint := range []string{"/api/agents", "/api/agents/a/tasks/t1", "/api/agents/a/tasks/t1/events", "/api/operations/operation"} {
+		request := httptest.NewRequest("GET", "http://127.0.0.1:8087"+endpoint, nil)
+		request.AddCookie(&http.Cookie{Name: cookieName, Value: server.session})
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("cookie-only request to %s returned %d", endpoint, response.Code)
+		}
 	}
 }
