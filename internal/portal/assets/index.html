@@ -9,6 +9,7 @@
     <title>Agent portal · NeMoCUA</title>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/app.css" />
+    <script src="/controls.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
@@ -28,7 +29,9 @@
       >
       <div class="sidebar-footer">
         <span class="lock-dot" aria-hidden="true"></span>
-        <div>Local workspace<small>Read-only monitoring</small></div>
+        <div>
+          Local workspace<small id="portal-description">Agent monitoring</small>
+        </div>
       </div>
     </aside>
     <div class="workspace">
@@ -37,7 +40,7 @@
           <span class="crumb">Workspace</span><span class="slash">/</span
           ><strong>Agent monitoring</strong>
         </div>
-        <span class="read-only">READ ONLY</span>
+        <span class="read-only" id="portal-mode">CONNECTING</span>
       </header>
       <main id="main">
         <div class="page-heading">
@@ -53,6 +56,7 @@
           </div>
         </div>
         <div id="error" class="notice error" role="alert" hidden></div>
+        <div id="operations" aria-live="polite"></div>
         <section class="stats" aria-label="Workspace totals">
           <div class="stat">
             <span>Reachable agents</span><strong id="stat-agents">—</strong
@@ -158,8 +162,8 @@
           </div>
           <p class="footnote">
             Task states are saved agent records. A reachable task store does not
-            confirm that an executor process is still running. Use the CLI to
-            start, pause, or answer a task.
+            confirm that an executor process is still running. Task controls use
+            the same managed gateway and approval rules as the CLI.
           </p>
         </section>
       </main>
@@ -182,6 +186,23 @@
       <div id="detail-error" class="notice error" role="alert" hidden></div>
       <div id="detail-status" role="status">Loading task…</div>
       <div id="task-detail"></div>
+    </dialog>
+    <dialog id="action-dialog" aria-labelledby="action-title">
+      <form id="action-form">
+        <div class="dialog-header"><h2 id="action-title">Task action</h2></div>
+        <div class="action-body">
+          <p id="action-description"></p>
+          <div id="action-error" class="notice error" role="alert" hidden></div>
+          <div id="action-fields"></div>
+          <div class="action-buttons">
+            <button type="button" id="action-cancel" class="button">
+              Cancel</button
+            ><button type="submit" id="action-submit" class="button primary">
+              Submit
+            </button>
+          </div>
+        </div>
+      </form>
     </dialog>
   </body>
 </html>

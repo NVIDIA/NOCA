@@ -839,6 +839,114 @@ body:has(dialog[open]) {
 [hidden] {
   display: none !important;
 }
+
+.button.primary,
+.agent-bottom .button.primary {
+  background: #638b16;
+  border: 1px solid #638b16;
+  color: white;
+  padding: 7px 12px;
+}
+.button.primary:hover:enabled {
+  background: #4e7110;
+  color: white;
+}
+.button.danger {
+  color: #a33d31;
+  border-color: #dbb2a9;
+}
+.button.danger:hover:enabled {
+  background: #fff0ec;
+}
+.agent-bottom {
+  flex-wrap: wrap;
+}
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 12px 0 20px;
+}
+.operation {
+  background: #eef5e6;
+  border: 1px solid #d8e5cb;
+  color: #405f20;
+}
+.operation > button {
+  margin-left: 12px;
+}
+.operation p {
+  margin-top: 5px;
+}
+.control-field {
+  display: block;
+  margin: 16px 0;
+  font-size: 12px;
+  font-weight: 550;
+}
+.control-field input,
+.control-field textarea {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--border);
+  background: white;
+  color: #304333;
+  border-radius: 6px;
+  padding: 10px;
+  margin-top: 7px;
+  font: inherit;
+  font-weight: normal;
+  resize: vertical;
+}
+.control-check {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  font-size: 12px;
+  margin: 15px 0;
+  font-weight: normal;
+}
+.control-check input {
+  margin: 3px 0 0;
+  accent-color: #638b16;
+}
+.action-body {
+  padding: 20px 28px 26px;
+}
+.action-body > p {
+  font-size: 12px;
+  color: #73816b;
+  overflow-wrap: anywhere;
+}
+.action-buttons {
+  display: flex;
+  justify-content: end;
+  gap: 10px;
+  margin-top: 22px;
+}
+#action-dialog {
+  max-width: 650px;
+}
+.response-form {
+  margin-top: 12px;
+}
+.response-form > .button {
+  margin-right: 8px;
+}
+.approval-call {
+  padding: 12px;
+  background: #fffdf6;
+  border: 1px solid #e5dcc2;
+  border-radius: 6px;
+  margin: 10px 0;
+}
+.approval-call pre {
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 300px;
+  overflow: auto;
+}
 @media (min-width: 1600px) {
   .agent-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

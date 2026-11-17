@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Package portal provides a read-only view of registered agents and their work.
+// Package portal provides monitoring and operator controls for registered agents.
 package portal
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,6 +36,7 @@ type Task struct {
 	ID       string `json:"task_id"`
 	Query    string `json:"query"`
 	State    string `json:"state"`
+	Status   string `json:"status,omitempty"`
 	Mode     string `json:"mode"`
 	Revision int    `json:"revision"`
 }
@@ -193,7 +195,36 @@ func (s *Source) Task(ctx context.Context, agentID, taskID string) (TaskDetail, 
 	if detail.ID != taskID {
 		return detail, errors.New("task response does not match request")
 	}
-	return detail, nil
+	detail.Requests, err = approvalDisplay(detail.Requests)
+	return detail, err
+}
+
+// Preserve numeric spelling in approval arguments; browser JSON numbers can lose
+// integer precision. Decisions send only the immutable request ID back to the CLI.
+func approvalDisplay(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return raw, nil
+	}
+	var requests []map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&requests); err != nil {
+		return nil, err
+	}
+	for _, request := range requests {
+		payload, _ := request["payload"].(map[string]any)
+		calls, _ := payload["approvals"].([]any)
+		for _, value := range calls {
+			if call, ok := value.(map[string]any); ok {
+				text, err := json.MarshalIndent(call["args"], "", "  ")
+				if err != nil {
+					return nil, err
+				}
+				call["args_display"] = string(text)
+			}
+		}
+	}
+	return json.Marshal(requests)
 }
 
 // Events reads the latest events once, then uses an advancing cursor for polling.

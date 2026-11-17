@@ -36,22 +36,31 @@ type Monitor interface {
 }
 
 type Server struct {
-	source    Monitor
-	bootstrap string
-	session   string
-	mux       *http.ServeMux
+	source         Monitor
+	bootstrap      string
+	session        string
+	actionToken    string
+	mux            *http.ServeMux
+	Controls       Controller
+	controlContext context.Context
+	cancelControls context.CancelFunc
+	ops            operations
 }
 
 func New(source Monitor) *Server {
-	s := &Server{source: source, bootstrap: rand.Text(), session: rand.Text(), mux: http.NewServeMux()}
+	s := &Server{source: source, bootstrap: rand.Text(), session: rand.Text(), actionToken: rand.Text(), mux: http.NewServeMux()}
+	s.controlContext, s.cancelControls = context.WithCancel(context.Background())
+	s.ops.items, s.ops.active = make(map[string]Operation), make(map[string]string)
 	s.mux.HandleFunc("POST /api/session", s.login)
 	s.mux.HandleFunc("GET /api/agents", s.overview)
 	s.mux.HandleFunc("GET /api/agents/{agent}/tasks/{task}", s.task)
 	s.mux.HandleFunc("GET /api/agents/{agent}/tasks/{task}/events", s.events)
+	s.mux.HandleFunc("POST /api/agents/{agent}/actions", s.control)
+	s.mux.HandleFunc("GET /api/operations/{operation}", s.operation)
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "unknown read-only portal route", http.StatusNotFound)
+		http.Error(w, "unknown portal route", http.StatusNotFound)
 	})
-	for _, pattern := range []string{"GET /{$}", "GET /index.html", "GET /app.js", "GET /app.css", "GET /icon.svg"} {
+	for _, pattern := range []string{"GET /{$}", "GET /index.html", "GET /app.js", "GET /controls.js", "GET /app.css", "GET /icon.svg"} {
 		s.mux.HandleFunc(pattern, s.asset)
 	}
 	return s
@@ -60,6 +69,7 @@ func New(source Monitor) *Server {
 // Run serves on loopback until cancellation. The URL fragment is never sent in
 // an HTTP request or a Referer header, and the browser removes it after login.
 func (s *Server) Run(ctx context.Context, address string, out io.Writer) error {
+	defer s.cancelControls()
 	address, err := listenAddress(address)
 	if err != nil {
 		return err
@@ -72,7 +82,7 @@ func (s *Server) Run(ctx context.Context, address string, out io.Writer) error {
 	if _, err := fmt.Fprintf(out, "Agent monitoring portal: http://%s/#token=%s\nKeep this process running. Press Ctrl+C to stop.\n", listener.Addr(), s.bootstrap); err != nil {
 		return err
 	}
-	server := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second,
+	server := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 35 * time.Second, IdleTimeout: time.Minute}
 	result := make(chan error, 1)
 	go func() { result <- server.Serve(listener) }()
@@ -148,7 +158,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.session, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteStrictMode})
-	w.WriteHeader(http.StatusNoContent)
+	respondJSON(w, map[string]string{"action_token": s.actionToken})
 }
 
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
@@ -159,7 +169,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		respondError(w, err)
 		return
 	}
-	respondJSON(w, map[string]any{"agents": agents, "checked_at": time.Now().UTC()})
+	respondJSON(w, map[string]any{"agents": agents, "checked_at": time.Now().UTC(), "controls_enabled": s.Controls != nil})
 }
 
 func validTask(w http.ResponseWriter, r *http.Request) bool {
@@ -213,7 +223,7 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 		name = "index.html"
 	}
 	// Do not expose directories or turn unknown API paths into a successful page.
-	if name != "index.html" && name != "app.css" && name != "app.js" && name != "icon.svg" {
+	if name != "index.html" && name != "app.css" && name != "app.js" && name != "controls.js" && name != "icon.svg" {
 		http.NotFound(w, r)
 		return
 	}

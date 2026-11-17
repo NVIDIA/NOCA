@@ -1,6 +1,6 @@
 ---
 title: Agent monitoring portal
-description: Monitor registered agents, task history, plans, results, and events in a local web portal.
+description: Monitor registered agents and manage tasks, feedback, and tool approvals in a local web portal.
 ---
 
 Start the portal on the machine where you manage your NeMoCUA sandboxes:
@@ -44,22 +44,57 @@ executor process. A reachable task store confirms access to its saved data;
 it does not confirm executor health. Use the CLI to inspect the runtime when
 the recorded state does not match the observed work.
 
-## Access and controls
+## Task controls
 
-This version is read-only. It does not start tasks, approve requests, change
-configuration, or control a target desktop. Use the CLI or TUI for those actions.
-Use `nemocua vm dashboard` for VM desktops.
+Select **Start task** on an agent card. Enter a unique task ID and instructions.
+Native tasks ask for approval of mutating tools by default. The optional
+**Approve all future tool calls for this task** checkbox changes that policy for
+the new task. Codex keeps its existing automatic tool approval policy.
+
+Open a task to use the controls available in its current state:
+
+- **Pause task** requests a pause at a safe boundary. **Resume task** continues a
+  paused or interrupted task, or a waiting task whose requests have been answered.
+- **Stop task** opens a confirmation that identifies the agent and task. A stopped
+  task cannot resume. Its saved work and history are retained.
+- **Send correction** queues updated instructions for replanning. Resume a paused
+  task when you are ready for it to use the correction.
+- For a pending question, enter **Your answer** and select **Send response**.
+- For a pending tool request, inspect the tool, call ID, and exact arguments, then
+  select **Approve tool use** or **Deny tool use**. MCP approvals use the same
+  host-broker verification as the CLI. Unverified MCP calls cannot be approved.
+
+The **Continue when all pending requests have an answer** option is checked by
+default. After the last response, the portal requests a resume. If the response
+is saved but resume fails, the portal reports both outcomes; refresh task state
+before selecting **Resume task**. It does not resend a saved response automatically.
+
+Actions appear in an operation notice. Closing a dialog or browser tab does not
+cancel an accepted action. Reloading the same tab can recover its pending
+operation. Operations are held in memory for the portal process; after a restart
+or an unconfirmed result, inspect task state before submitting another action.
+The portal serializes actions for each agent and gives each submission an
+idempotency key so repeating the same request does not repeat its effects.
+
+The controls use the CLI's managed gateway binding, linked-target checks, model
+profiles, MCP broker, and task store. Lite sandboxes have no persisted agent-task
+controls. Use `nemocua vm dashboard` for VM desktops.
+
+## Access
 
 The portal binds only to loopback addresses. The URL contains an access token
 in its fragment. The browser exchanges it for an HTTP-only session cookie and
-removes it from the address bar. Treat the printed link as a credential. Sessions
+removes it from the address bar. Login also grants an origin-scoped action token
+for task controls. A browser with monitoring access can reopen the complete link
+to enable controls. Treat the printed link as a credential. Sessions
 end when the portal process stops. A page reload in the same browser keeps the
 session while that process runs.
 
 All assets ship with the CLI. The portal does not load scripts, fonts, or styles
 from external services. Task text and model output are displayed as text. It does
 not expose private execution checkpoints, full message histories, configuration,
-VM passwords, or registry credentials.
+VM passwords, or registry credentials. Task actions require an authenticated
+session, the action token, a JSON body, and the portal's local origin checks.
 
 ## Connection failures
 

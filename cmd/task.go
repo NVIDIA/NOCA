@@ -356,10 +356,14 @@ func runTaskStart(cmd *cobra.Command, target string) error {
 		}
 		client.ModelProfiles = profiles
 	}
-	if err := client.Start(cmd.Context(), target, taskID, query, taskRunsDir); err != nil {
+	runsDir := taskRunsDir
+	if query == "" {
+		runsDir = taskRunsDirForExistingTask(target)
+	}
+	if err := client.Start(cmd.Context(), target, taskID, query, runsDir); err != nil {
 		return err
 	}
-	if err := updateSandboxActiveTask(target, taskID, taskRunsDir); err != nil {
+	if err := updateSandboxActiveTask(target, taskID, runsDir); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Started harness task %s in sandbox %s\n", taskID, target)
@@ -785,7 +789,7 @@ func clearSandboxActiveTask(target, taskID string) error {
 		return nil
 	}
 	record.ActiveTaskID = ""
-	record.ActiveTaskRunsDir = ""
+	// Keep the task-store location so stopped tasks remain visible in history.
 	return store.UpsertSandbox(record)
 }
 

@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const pageSize = 25;
 let agents = [];
 let page = 0;
-let refreshing = false;
+let refreshing = null;
 let selected = null;
 let previousFocus = null;
 let lastSnapshot = null;
@@ -168,6 +168,7 @@ function renderAgents() {
       $("search").focus({ preventScroll: true });
     });
     bottom.append(view);
+    bottom.append(...taskControls.agentButtons(agent));
     card.append(top, target);
     if (agent.error) card.append(element("p", "agent-error", agent.error));
     card.append(bottom);
@@ -252,16 +253,24 @@ function renderTasks() {
   $("next").disabled = start + pageSize >= rows.length;
 }
 
-async function refresh() {
-  if (refreshing) return;
-  refreshing = true;
+function refresh(force = false) {
+  if (refreshing) return force ? refreshing.then(() => refresh()) : refreshing;
+  refreshing = refreshOverview().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+async function refreshOverview() {
   $("refresh").disabled = true;
   try {
     const data = await api("/api/agents");
+    taskControls.configure(data.controls_enabled);
     // Check times change on every poll, even when the saved work is unchanged.
-    const snapshot = JSON.stringify(
+    const snapshot = JSON.stringify([
+      data.controls_enabled,
       data.agents.map(({ checked_at, ...agent }) => agent),
-    );
+    ]);
     const focused = document.activeElement;
     agents = data.agents;
     if (snapshot !== lastSnapshot) {
@@ -292,7 +301,6 @@ async function refresh() {
       );
     }
   } finally {
-    refreshing = false;
     $("refresh").disabled = false;
   }
 }
@@ -372,7 +380,7 @@ function renderResult(detail) {
 function renderDetail(detail, context) {
   const meta = element("div", "detail-meta");
   meta.append(
-    badge(detail.state),
+    badge(detail.status || detail.state),
     element(
       "span",
       "",
@@ -382,9 +390,11 @@ function renderDetail(detail, context) {
   );
   const instructions = section("Instructions");
   instructions.append(element("p", "query-full", detail.query));
-  const parts = [meta, instructions];
+  const parts = [meta, taskControls.taskActions(detail, context), instructions];
   const pending = (detail.requests || []).filter(
-    (request) => !request.status || request.status === "pending",
+    (request) =>
+      (!request.status || request.status === "pending") &&
+      (!request.kind || request.kind === "input"),
   );
   if (pending.length) {
     const requests = section("Waiting for input");
@@ -400,17 +410,12 @@ function renderDetail(detail, context) {
             request.kind ||
             "Pending request",
         ),
-        element("pre", "", JSON.stringify(request, null, 2)),
       );
+      const form = taskControls.requestForm(request, context);
+      if (form.children.length) item.append(form);
+      else item.append(element("pre", "", JSON.stringify(request, null, 2)));
       requests.append(item);
     }
-    requests.append(
-      element(
-        "p",
-        "muted",
-        "Use nemocua task respond to answer a question or approve a request.",
-      ),
-    );
     parts.push(requests);
   }
   parts.push(renderPlan(detail), renderResult(detail));
@@ -430,13 +435,35 @@ function renderDetail(detail, context) {
     ),
   );
   parts.push(hint);
+  const focused = document.activeElement;
+  const selection =
+    focused.tagName === "TEXTAREA"
+      ? [focused.selectionStart, focused.selectionEnd]
+      : null;
   $("detail-body").replaceChildren(...parts);
+  if (!focused.isConnected) {
+    restoreFocus(focused);
+    if (selection && document.activeElement.tagName === "TEXTAREA")
+      document.activeElement.setSelectionRange(...selection);
+  }
 }
 
-async function refreshDetail() {
+function refreshDetail(force = false) {
   const context = selected;
-  if (!context || context.busy) return;
-  context.busy = true;
+  if (!context) return Promise.resolve();
+  if (context.work)
+    return force
+      ? context.work.then(() =>
+          selected === context ? refreshDetail() : undefined,
+        )
+      : context.work;
+  context.work = loadDetail(context).finally(() => {
+    context.work = null;
+  });
+  return context.work;
+}
+
+async function loadDetail(context) {
   try {
     const detail = await api(detailURL(context), {
       signal: context.abort.signal,
@@ -456,8 +483,6 @@ async function refreshDetail() {
       $("detail-status").textContent =
         "Task refresh failed. Previously loaded details may be stale.";
     }
-  } finally {
-    context.busy = false;
   }
 }
 
@@ -590,12 +615,14 @@ async function start() {
     const token = new URLSearchParams(location.hash.slice(1)).get("token");
     if (token) {
       history.replaceState(null, "", location.pathname);
-      await api("/api/session", {
+      const session = await api("/api/session", {
         method: "POST",
         headers: { Authorization: "Bearer " + token },
       });
+      taskControls.authorize(session.action_token);
     }
     await refresh();
+    taskControls.recover();
     setInterval(() => {
       if (!document.hidden) {
         refresh();

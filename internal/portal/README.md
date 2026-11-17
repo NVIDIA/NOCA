@@ -1,6 +1,6 @@
 # Agent monitoring portal
 
-The CLI embeds this read-only portal. Run `go run . portal` from the repository
+The CLI embeds this monitoring and task-control portal. Run `go run . portal` from the repository
 root. See the [operator guide](../../hosted_docs/docs/docs/portal.mdx).
 
 `Source` reads registered sandboxes through the existing `harnesscli` interface.
@@ -26,11 +26,27 @@ Run browser checks with the same test-only tool version as CI:
 npm install --prefix /tmp/portal-browser --ignore-scripts --no-audit --no-fund playwright@1.61.0
 /tmp/portal-browser/node_modules/.bin/playwright install chromium
 NEMOCUA_PORTAL_PLAYWRIGHT=/tmp/portal-browser/node_modules/playwright \
-  go test ./internal/portal -run '^TestPortalBrowser$' -count=1 -v
+  go test ./internal/portal -run '^TestPortal.*Browser$' -count=1 -v
 ```
 
 Set `NEMOCUA_PORTAL_CHROMIUM` to an existing Chromium executable to use it instead
 of downloading the test browser. Set `NEMOCUA_PORTAL_SCREENSHOT` to save a fixture
 screenshot. The browser test covers authentication, filtering, pagination, task
 details, event rendering, untrusted text, mobile layout, connection failures,
-and the empty workspace. It uses test data and does not require live sandboxes.
+and the empty workspace. The controls browser test exercises start, feedback,
+approve/deny, pause/resume, corrections, stop confirmation, drafts, and errors.
+Tests use fixtures and do not require live sandboxes.
+
+`Controller` calls the existing CLI handlers. Mutations require the HTTP-only
+session plus an action token issued at login, JSON input, a bounded body, and an
+idempotency key. The HTTP handler returns a tracked operation immediately; the
+agent action uses the server lifetime and a three-minute deadline, independently
+of the browser request. The operation queue serializes actions per agent and
+keeps results for 30 minutes (up to 4096 records). It is not durable across a
+portal restart. The browser polls operations and refreshes authoritative task data.
+
+Request IDs bind answers and decisions to their existing task requests. The host
+MCP broker supplies authoritative approval details. Argument display strings are
+formatted with Go `json.Number` to preserve values that JavaScript cannot
+represent exactly. Task response forms retain drafts and cursor position across
+background refreshes. Start/correction dialogs retain input after an error.

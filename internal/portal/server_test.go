@@ -50,7 +50,7 @@ func TestAPINeedsSessionAndBootstrapMintsHTTPOnlyCookie(t *testing.T) {
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	cookies := w.Result().Cookies()
-	if w.Code != http.StatusNoContent || len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+	if w.Code != http.StatusOK || len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
 		t.Fatalf("login code=%d cookies=%+v", w.Code, cookies)
 	}
 	if w := portalRequest(s, "GET", "/api/agents", true); w.Code != http.StatusOK {
