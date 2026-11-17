@@ -161,6 +161,17 @@ func (c *Client) Events(ctx context.Context, target, taskID string, limit int, r
 	return c.nativeEvents(ctx, target, taskID, limit, runsDir)
 }
 
+// EventsPage reads a bounded page after a persisted event sequence number.
+// Unlike Events, it does not scan the earlier history on each polling request.
+func (c *Client) EventsPage(ctx context.Context, target, taskID string, after, limit int, runsDir string) (json.RawMessage, error) {
+	if after < 0 || limit < 1 || limit > 1000 {
+		return nil, fmt.Errorf("event cursor must be nonnegative and limit must be between 1 and 1000")
+	}
+	result, err := c.nativeExec(ctx, target, 30, runsDir, "events", taskIDFlag, taskID,
+		"--after", strconv.Itoa(after), "--limit", strconv.Itoa(limit))
+	return json.RawMessage(result.Stdout), err
+}
+
 func (c *Client) Logs(ctx context.Context, target, taskID, runsDir, agentRuntime string, limit int) (string, error) {
 	raw, err := c.nativeEvents(ctx, target, taskID, limit, runsDir)
 	return string(raw), err

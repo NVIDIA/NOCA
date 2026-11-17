@@ -1,0 +1,36 @@
+# Agent monitoring portal
+
+The CLI embeds this read-only portal. Run `go run . portal` from the repository
+root. See the [operator guide](../../hosted_docs/docs/docs/portal.mdx).
+
+`Source` reads registered sandboxes through the existing `harnesscli` interface.
+It limits concurrent reads to four, keeps agent failures separate, and omits
+private checkpoints from task and event responses. Each HTTP request has a
+25-second read timeout. The browser refreshes every 15 seconds without overlapping
+refreshes of the same resource. The initial event load reads the latest 100
+events; later loads use the agent's sequence cursor.
+
+The frontend uses browser APIs and has no runtime package dependencies. HTML,
+CSS, JavaScript, and the icon are embedded in the Go binary. Do not add external
+scripts or interpolate agent text into HTML.
+
+Run backend and concurrency checks:
+
+```bash
+go test -race ./internal/portal ./internal/harnesscli
+```
+
+Run browser checks with the same test-only tool version as CI:
+
+```bash
+npm install --prefix /tmp/portal-browser --ignore-scripts --no-audit --no-fund playwright@1.56.1
+/tmp/portal-browser/node_modules/.bin/playwright install chromium
+NEMOCUA_PORTAL_PLAYWRIGHT=/tmp/portal-browser/node_modules/playwright \
+  go test ./internal/portal -run '^TestPortalBrowser$' -count=1 -v
+```
+
+Set `NEMOCUA_PORTAL_CHROMIUM` to an existing Chromium executable to use it instead
+of downloading the test browser. Set `NEMOCUA_PORTAL_SCREENSHOT` to save a fixture
+screenshot. The browser test covers authentication, filtering, pagination, task
+details, event rendering, untrusted text, mobile layout, connection failures,
+and the empty workspace. It uses test data and does not require live sandboxes.

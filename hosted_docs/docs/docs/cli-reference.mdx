@@ -477,6 +477,20 @@ nemocua mcp remove <name> [flags]
 | --- | --- |
 | `--registry string` | Registry path (defaults to ~/.nemocua/mcp/servers.yaml) |
 
+## portal
+
+Start a local web portal for all registered agent sandboxes. Inspect task history, plans, results, pending questions, and events without changing agent state. Open the printed URL in your browser; keep this process running.
+
+```text
+nemocua portal [flags]
+```
+
+| Option | Meaning and default |
+| --- | --- |
+| `--listen string` | Loopback address for the portal (port 0 selects a free port) (default "127.0.0.1:0") |
+
+Read-only web portal for agents in the local sandbox registry. Open the complete printed URL and keep the command running. Loopback addresses only. Task states are persisted records, not executor health checks. Use the CLI for task controls.
+
 ## router
 
 Manage the NeMoCUA Model Router

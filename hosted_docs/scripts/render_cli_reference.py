@@ -12,6 +12,7 @@ from capture_cli_inventory import capture
 
 
 NOTES = {
+    "portal": "Read-only web portal for agents in the local sandbox registry. Open the complete printed URL and keep the command running. Loopback addresses only. Task states are persisted records, not executor health checks. Use the CLI for task controls.",
     "sandbox create": "Creation provisions an agent sandbox. Register and link its target separately. Native and Lite images use Cosign signature verification by default; `--skip-image-verification` explicitly bypasses it for this creation. Private images/signatures require registry credentials. `--codex` rejects `--lite`, `--base-tag`, and parser flags. A tagged or digest-qualified `--agent-image` rejects `--base-tag`.",
     "sandbox destroy": "Removes the sandbox and its filesystem, including task data and uploaded files. The registered target remains. Export required artifacts first.",
     "sandbox edit": "Specify `--parser` or `--no-parser`, not both. Codex rejects parser edits.",

@@ -43,6 +43,28 @@ jobs:
       - name: Unit tests
         run: go test ./...
 
+      - name: Set up Node.js for portal browser checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Portal browser checks
+        env:
+          NEMOCUA_PORTAL_PLAYWRIGHT: ${{ runner.temp }}/portal-browser/node_modules/playwright
+          NEMOCUA_PORTAL_SCREENSHOT: ${{ runner.temp }}/portal-browser.png
+        run: |
+          npm install --prefix "$RUNNER_TEMP/portal-browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/portal-browser/node_modules/.bin/playwright" install --with-deps chromium
+          go test ./internal/portal -run '^TestPortalBrowser$' -count=1
+
+      - name: Upload portal browser screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portal-browser-screenshot
+          path: ${{ runner.temp }}/portal-browser.png
+          if-no-files-found: ignore
+
       - name: Vet
         run: go vet ./...
 

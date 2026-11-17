@@ -1,0 +1,76 @@
+---
+title: Agent monitoring portal
+description: Monitor registered agents, task history, plans, results, and events in a local web portal.
+---
+
+Start the portal on the machine where you manage your NeMoCUA sandboxes:
+
+```bash
+nemocua portal
+```
+
+Open the complete URL printed by the command. Keep the process running. Press
+`Ctrl+C` to stop the portal. The portal selects a free local port by default. To
+use a fixed port:
+
+```bash
+nemocua portal --listen 127.0.0.1:8087
+```
+
+## Agents and work
+
+The portal lists all sandboxes in this machine's NeMoCUA registry. Native and
+Codex agents use the same persisted task interfaces. No agent update is required.
+Lite sandboxes appear with a note that they have no persisted agent tasks.
+
+- Agent cards show the runtime, linked VM, task-store access, and task counts.
+- Work history lists persisted tasks, including completed and stopped tasks.
+  Search by instructions, task ID, agent, or target. Filter by agent or state.
+  Results use pages of 25 tasks and retain each agent's task-store order.
+- Select a task to inspect its full instructions, current plan, step states,
+  final result, pending questions or approvals, and missing artifact paths.
+- Expand **Events** to load the latest 100 events. Later reads use an event
+  cursor. The browser keeps up to 300 loaded events, with the newest first.
+  Use `nemocua task events` for earlier history.
+
+The portal refreshes every 15 seconds while its browser tab is visible. Task
+details and expanded events refresh while they are open. An unavailable agent
+does not prevent other agents from appearing. If a workspace refresh fails, the
+portal keeps its last successful snapshot and marks it as stale.
+
+Task states are saved records. A task recorded as running may have lost its
+executor process. A reachable task store confirms access to its saved data;
+it does not confirm executor health. Use the CLI to inspect the runtime when
+the recorded state does not match the observed work.
+
+## Access and controls
+
+This version is read-only. It does not start tasks, approve requests, change
+configuration, or control a target desktop. Use the CLI or TUI for those actions.
+Use `nemocua vm dashboard` for VM desktops.
+
+The portal binds only to loopback addresses. The URL contains an access token
+in its fragment. The browser exchanges it for an HTTP-only session cookie and
+removes it from the address bar. Treat the printed link as a credential. Sessions
+end when the portal process stops. A page reload in the same browser keeps the
+session while that process runs.
+
+All assets ship with the CLI. The portal does not load scripts, fonts, or styles
+from external services. Task text and model output are displayed as text. It does
+not expose private execution checkpoints, full message histories, configuration,
+VM passwords, or registry credentials.
+
+## Connection failures
+
+The managed gateway and sandbox must be reachable to read task data:
+
+```bash
+nemocua gateway status
+nemocua sandbox list
+nemocua task list <sandbox>
+nemocua task status <sandbox> --task-id <task>
+```
+
+The portal uses each sandbox's saved gateway binding and task directory. It does
+not switch gateways, reconcile the registry, or start a stopped gateway. If there
+are no registered sandboxes, the portal shows an empty workspace.

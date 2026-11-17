@@ -47,6 +47,9 @@ navigation:
       - page: TUI
         path: ./docs/tui.mdx
         slug: docs/docs/tui
+      - page: Agent monitoring portal
+        path: ./docs/portal.mdx
+        slug: docs/docs/portal
   - section: How It Works
     skip-slug: true
     contents:

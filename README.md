@@ -103,6 +103,7 @@ https://github.com/user-attachments/assets/2b87ab4d-2849-4391-a2aa-ca0aa6e4cf0b
 | Topic | Where |
 | --- | --- |
 | CLI commands, configuration, sandboxes and VMs | [CLI documentation](docs/cli/README.md) |
+| Web portal for agents and their work | [Agent monitoring portal](hosted_docs/docs/docs/portal.mdx) |
 | Agent install, configuration and architecture | [Agent documentation](agent/docs/README.md) |
 | CLI architecture and task protocol | [Architecture](docs/architecture.md), [CLI protocol](docs/cli-protocol-spec.md) |
 | MCP servers in sandboxes | [MCP support](docs/mcp-support.md) |
