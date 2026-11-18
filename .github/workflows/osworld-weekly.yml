@@ -1,0 +1,134 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+# OSWorld benchmarks of the agent on the self-hosted `osworld` runner (EC2 runner host):
+#   - OSWorld 1.0: every Sunday, 06:00 UTC = 00:00 CST (01:00 CDT); 360 tasks, ~7 h.
+#   - OSWorld 2.1: every other Monday, 06:00 UTC, from 2026-11-23; 108 tasks, ~11 h.
+# The host holds the benchmark harnesses (cua_benchmarking branches benchmarking_os_1.0_weekly and
+# benchmarking_os_2.1_weekly), the AWS role that launches task VMs, and a fallback model key in AWS
+# Secrets Manager. The job builds the agent from this checkout, runs the tasks, streams each finished
+# task into the log and writes the results to the job summary. Traces sync to S3 every 5 minutes.
+name: OSWorld weekly
+# Run title: benchmark and mode, or "not run" for a push without a marker (its jobs are skipped).
+run-name: >-
+  OSWorld ${{ inputs.benchmark
+  || (github.event.schedule == '0 6 * * 1' && '2.1')
+  || (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[osworld-2.1-') && '2.1')
+  || '1.0' }} ${{ inputs.mode
+  || (github.event_name == 'push' && (startsWith(github.event.head_commit.message, '[osworld-smoke]')
+      || startsWith(github.event.head_commit.message, '[osworld-2.1-smoke]')) && 'smoke')
+  || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, '[osworld-full]')
+      && !startsWith(github.event.head_commit.message, '[osworld-2.1-full]') && 'not run (no marker)')
+  || 'full' }} on ${{ github.ref_name }}
+
+on:
+  schedule:
+    - cron: '0 6 * * 0'  # OSWorld 1.0: Sundays 06:00 UTC = 00:00 CST (01:00 CDT)
+    - cron: '0 6 * * 1'  # OSWorld 2.1: Mondays 06:00 UTC; the plan job keeps every other week
+  workflow_dispatch:
+    inputs:
+      benchmark:
+        description: OSWorld version
+        type: choice
+        options: ['1.0', '2.1']
+        default: '1.0'
+      mode:
+        description: full (1.0 = 360 tasks, ~7 h; 2.1 = 108 tasks, ~11 h) or smoke (2-3 tasks)
+        type: choice
+        options: [full, smoke]
+        default: full
+      concurrency:
+        description: Tasks at a time (1-30)
+        default: '12'
+  # On any branch, a pushed commit whose message starts with [osworld-full], [osworld-smoke],
+  # [osworld-2.1-full] or [osworld-2.1-smoke] runs the agent at that commit. Other pushes skip the jobs.
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    # Ordinary pushes (no marker) skip both jobs without starting a machine.
+    if: >-
+      github.event_name != 'push'
+      || startsWith(github.event.head_commit.message, '[osworld-full]')
+      || startsWith(github.event.head_commit.message, '[osworld-smoke]')
+      || startsWith(github.event.head_commit.message, '[osworld-2.1-full]')
+      || startsWith(github.event.head_commit.message, '[osworld-2.1-smoke]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      benchmark: ${{ steps.plan.outputs.benchmark }}
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - name: Decide what to run
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          IN_BENCHMARK: ${{ inputs.benchmark }}
+          IN_MODE: ${{ inputs.mode }}
+        run: |
+          run=true benchmark=1.0 mode=full
+          case "$EVENT" in
+            workflow_dispatch) benchmark=$IN_BENCHMARK mode=$IN_MODE ;;
+            schedule)
+              if [ "$SCHEDULE" = '0 6 * * 1' ]; then
+                benchmark=2.1
+                # Every other Monday, counted from the first 2.1 run on 2026-11-23.
+                weeks=$(( ($(date -u +%s) - $(date -u -d 2026-11-23 +%s)) / 604800 ))
+                [ $((weeks % 2)) -eq 0 ] || { run=false; echo "OSWorld 2.1 runs every other Monday; not this week."; }
+              fi ;;
+            push)
+              case "$MESSAGE" in
+                '[osworld-full]'*) ;;
+                '[osworld-smoke]'*) mode=smoke ;;
+                '[osworld-2.1-full]'*) benchmark=2.1 ;;
+                '[osworld-2.1-smoke]'*) benchmark=2.1 mode=smoke ;;
+                *) run=false ;;
+              esac ;;
+          esac
+          echo "run=$run benchmark=$benchmark mode=$mode"
+          { echo "run=$run"; echo "benchmark=$benchmark"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
+
+  osworld:
+    name: OSWorld ${{ needs.plan.outputs.benchmark }} (${{ needs.plan.outputs.mode }})
+    needs: plan
+    if: github.repository == 'NVIDIA/NemoCUA' && needs.plan.outputs.run == 'true'
+    runs-on: [self-hosted, osworld]
+    # The model gateway key is the environment secret NVIDIA_API_KEY. Limit the environment's
+    # deployment branches so only approved branches can read it. Without the secret, the host
+    # falls back to its AWS Secrets Manager key.
+    environment: model-gateway
+    # One run at a time on the host. Job level, so skipped runs never queue behind a run.
+    concurrency:
+      group: osworld-weekly
+      cancel-in-progress: false
+    timeout-minutes: 900
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Run OSWorld
+        env:
+          BENCHMARK: ${{ needs.plan.outputs.benchmark }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          CONCURRENCY: ${{ inputs.concurrency || '12' }}
+          NEMOCUA_REF: ${{ github.ref_name }}
+          NEMOCUA_SHA: ${{ github.sha }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        # exec: the script itself gets the cancel signal, so it can stop the run and its VMs cleanly.
+        run: |
+          case "$BENCHMARK" in
+            1.0) harness="$HOME/osworld/september-2026-osworld-1.0" ;;
+            2.1) harness="$HOME/osworld/weekly-2.1" ;;
+            *) echo "::error::unknown benchmark '$BENCHMARK'"; exit 1 ;;
+          esac
+          exec bash "$harness/scripts/launch/weekly_run.sh" "$GITHUB_WORKSPACE" "$MODE" "$CONCURRENCY"
