@@ -109,7 +109,9 @@ jobs:
     concurrency:
       group: osworld-weekly
       cancel-in-progress: false
-    timeout-minutes: 900
+    # 72 h. A full 2.1 run takes about 19 h and a full 1.0 run about 7 h; the driver's own task
+    # limits stop a stuck task well before this. Self-hosted jobs allow up to 5 days.
+    timeout-minutes: 4320
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
