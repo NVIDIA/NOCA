@@ -5,7 +5,8 @@ description: >-
   applications, registrations, research-output or grant submissions, visa or HR forms,
   checkout and booking forms, including choosing seats on seat maps. Covers tracing every field to a source, reading guideline
   documents (including their screenshots), checking suspicious values, asking the user for
-  missing or doubtful information in one batch, and reviewing before an irreversible submit.
+  missing or doubtful information in one batch, reviewing, then submitting. Filling in a form
+  includes submitting it unless the user says to leave it for their review.
 kind: execution
 profiles: [computer_use, browser_use, terminal_use]
 ---
@@ -32,7 +33,9 @@ identifiers); a value is either copied, derived with a stated rule, or asked for
   format. Names: same spelling across documents.
 - Dates: day/month order the form expects, start before end, within stated windows, not in
   the past where that matters. Durations agree with start/end dates.
-- Money: totals equal the sum of the items; amounts within caps; currency stated.
+- Money: totals equal the sum of the items; amounts within caps; currency stated. Each row's
+  unit price × quantity equals its subtotal. A rate, rating, percentage or discount that changes
+  the amount and has no column of its own goes into the unit price, so the row adds up.
 - Documents: names, numbers and dates agree across passport, letters and certificates, and
   documents are not expired. Funds cover the stated costs.
 - A value that fails a check is "doubtful". Do not silently correct it and do not silently
@@ -43,9 +46,10 @@ identifiers); a value is either copied, derived with a stated rule, or asked for
   numbered, with what you found and what you propose for each.
 - If the pre-submit review finds a blocker (insufficient funds, a missing or outdated
   document, an eligibility mismatch), ask the user how to resolve it; the user may have
-  information you don't. Use the answer, re-check, and then complete the
-  submission. Don't end with an unsubmitted form unless the user says to stop.
-- Ask before anything irreversible (submit, pay, place an order), not after.
+  information you don't. Use the answer, re-check, and then complete the submission.
+- Do the review and any questions before Submit, not after, then submit. Don't end with a
+  filled but unsubmitted form unless the user asked you to stop before sending. Paying or
+  placing an order the user did not ask for still needs their go-ahead.
 
 ## Filling
 - Choose options by their exact label text (dropdowns, radio buttons, checkboxes). Use the

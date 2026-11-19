@@ -22,9 +22,11 @@ app has the file open.
   app cannot set, for bulk repetition, or to repair what the app changed. Afterwards, reopen the
   file in the app and look.
 - Use lxml, which keeps namespace prefixes. Plain ElementTree renames prefixes (`ns0:`), which
-  breaks `mc:Ignorable`. Rewrite the zip by copying every other entry unchanged:
+  breaks `mc:Ignorable`. Rewrite the zip by name, copying every other entry unchanged:
   `zin=zipfile.ZipFile(src); zout=zipfile.ZipFile(dst,'w',zipfile.ZIP_DEFLATED)`, then
-  `zout.writestr(item, data)` for each item, in the original order.
+  `for name in zin.namelist(): zout.writestr(name, edits.get(name, zin.read(name)))`, in the
+  original order. Don't pass the source's ZipInfo objects to `writestr`: writing changes them,
+  and later reads from the source zip fail (BadZipFile).
 - python-pptx may be missing: `pip install --user python-pptx` (needs internet), or use zip +
   lxml.
 - Copy XML from a shape that already looks right (same deck or another slide) rather than

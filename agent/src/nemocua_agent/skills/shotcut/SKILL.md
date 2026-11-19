@@ -62,8 +62,11 @@ checked from a terminal. Measure first, edit second, verify from the file.
   a Duration; Fade Out is anchored to the clip end.
 - Keyframes: enable the keyframe button beside a parameter, move the playhead, change the value; each
   change at a new time adds a keyframe (View > Keyframes shows them). Check the first and last value.
-- Text: Simple is for short text. For long text use Text: Rich; text pasted into it can lose its
-  colour, so select all text in the editor and set the colour explicitly, then look at a rendered frame.
+- Text: Simple is for short text: it cuts long text off (its panel keeps about 256 characters).
+  For anything longer than a line or two, such as multi-line or rolling credits, use Text: Rich;
+  text pasted into it can lose its colour, so select all text in the editor and set the colour
+  explicitly, then look at a rendered frame. Don't switch a text filter's engine by editing the
+  .mlt; change the filter in Shotcut.
 - Size Position & Rotate: Zoom %, position (x, y), size, rotation; "top-left" means position 0,0.
 
 ## Export
@@ -87,7 +90,9 @@ checked from a terminal. Measure first, edit second, verify from the file.
   edit with a script (python xml.etree), keep every dependent in/out and length consistent, reopen in
   Shotcut to confirm it loads and the totals are right, save, then export from Shotcut.
 - Render a project from a terminal: `shotcut.melt project.mlt -consumer avformat:out.mp4`. For XML
-  strings or test renders pass the profile explicitly, or melt uses its 25 fps default.
+  strings or test renders pass the profile explicitly, or melt uses its 25 fps default. Use melt
+  for test renders only; make the deliverable with Shotcut's Export, so it matches what the project
+  shows in Shotcut.
 
 ## Verification
 - `ffprobe -v error -show_entries format=duration:stream=codec_type,width,height,r_frame_rate,nb_frames -of compact out.mp4`
