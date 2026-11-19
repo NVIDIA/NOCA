@@ -35,6 +35,9 @@ Extract frames and audio levels instead and decide from numbers and still images
    prints the pts_time of each change.
 - Choosing the moment: when a cue is described by several elements (a banner with text, a counter
   appearing), use the first frame where all of them are visible, not the first faint fade-in pixel.
+  If the cue names a value on a changing element (a countdown at N, a score reaching N, a clock
+  showing a time), the moment is the first frame that shows that value, not the frame where the
+  element first appears.
   Record the frame before and after as evidence, and when the moment is ambiguous, state both
   candidate times and why you chose one.
 
