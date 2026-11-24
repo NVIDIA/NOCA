@@ -17,6 +17,7 @@ from pydantic import BaseModel, SecretStr
 from pydantic_ai.capabilities import Hooks
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.usage import RequestUsage
 
 
 # Provider statuses that describe a temporary condition, not a rejected request.
@@ -66,6 +67,11 @@ class ModelRetryPolicy:
         except (TypeError, ValueError):
             pass  # HTTP-date values fall back to backoff.
         return delay if elapsed + delay <= self.window_seconds else None
+
+    def retry_filtered(self, retry: int, filtered: int, elapsed: float) -> bool:
+        """Whether retry number `retry` (1-based, shared with error retries) may repeat a filtered
+        response; `filtered` counts filtered retries, which also have their own smaller cap."""
+        return retry <= self.retries and filtered <= CONTENT_FILTER_RETRIES and elapsed < self.window_seconds
 
 
 def redact(value, secrets=()):
@@ -197,7 +203,9 @@ class _RetryModel(WrapperModel):
         self.hooks = hooks
 
     async def request(self, messages, model_settings, model_request_parameters):
+        # One retry count for every reason, so `retries` bounds all attempts of this request.
         started, retry, filtered = time.monotonic(), 0, 0
+        discarded = RequestUsage()  # Usage of filtered responses that are requested again.
         while True:
             try:
                 response = await self.wrapped.request(messages, model_settings, model_request_parameters)
@@ -212,11 +220,13 @@ class _RetryModel(WrapperModel):
                 await self.hooks.pause(delay)
                 self.hooks.reserve_retry()
                 continue
-            if (response.finish_reason == "content_filter" and filtered < CONTENT_FILTER_RETRIES
-                    and time.monotonic() - started < self.hooks.retry_policy.window_seconds):
-                filtered += 1
-                self.hooks.emit("model_retry", attempt=filtered + 1, error="content_filter", status=None,
-                                delay_seconds=0)
+            if (response.finish_reason == "content_filter"
+                    and self.hooks.retry_policy.retry_filtered(retry + 1, filtered + 1, time.monotonic() - started)):
+                retry, filtered = retry + 1, filtered + 1
+                discarded = discarded + response.usage
+                self.hooks.emit("model_retry", attempt=retry + 1, error="content_filter", status=None,
+                                delay_seconds=0, usage=response.usage)
                 self.hooks.reserve_retry()
                 continue
-            return response
+            # A filtered response still used tokens: charge them to the response that is kept.
+            return replace(response, usage=response.usage + discarded) if discarded.has_values() else response
