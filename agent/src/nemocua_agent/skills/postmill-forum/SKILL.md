@@ -13,7 +13,11 @@ profiles: [computer_use, browser_use]
   forum whose name and description fit, rather than guessing a URL.
 - Listings sort by Hot, New, Active, Top or Controversial; Top has a time range (day, week,
   month, year, all time). "Top ... ever / in history" means Top + All time; "hottest" means Hot.
+  Words like "ever", "of all time" or "in history" describe the time range, not a forum to open.
   Count positions on the sorted listing itself.
+- Scope of a listing: a forum's page lists only that forum. The front page lists only forums the
+  user subscribes to. When the task names no forum ("the top posts", "across the site"), use
+  the All listing (/all) with the sort and time range, so every forum is included.
 - A user's page (/user/name) has Submissions and Comments tabs; check the forum of each item.
 
 ## Posting
