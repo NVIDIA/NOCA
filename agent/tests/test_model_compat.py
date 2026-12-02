@@ -74,3 +74,62 @@ class FlatActionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JsonStringArgsTests(unittest.TestCase):
+    """Without a decoding grammar, a model may send nested objects or lists as JSON strings."""
+
+    def _decode(self, args):
+        from nemocua_agent.model_compat import decode_json_strings
+        return decode_json_strings(args, computer_action_schema())
+
+    def test_actions_list_sent_as_json_string_is_decoded(self):
+        actions = [{"action": "hotkey", "target": {"focused": True}, "keys": ["ctrl", "s"]}]
+        args, repaired = self._decode({"state_id": "s1", "actions": json.dumps(actions)})
+        self.assertEqual(repaired, ["$.actions"])
+        self.assertEqual(type(TypeAdapter(list[Action]).validate_python(args["actions"])[0]).__name__, "Hotkey")
+
+    def test_nested_target_sent_as_json_string_is_decoded(self):
+        args, repaired = self._decode({"state_id": "s1", "actions": [
+            {"action": "click", "target": '{"point": {"space": "capture_px", "x": 91, "y": 67}}'}]})
+        self.assertEqual(repaired, ["$.actions[0].target"])
+        self.assertEqual(TypeAdapter(list[Action]).validate_python(args["actions"])[0].target.point.x, 91)
+
+    def test_text_fields_keep_json_text(self):
+        raw = {"state_id": '{"a": 1}', "actions": [
+            {"action": "type_text", "target": {"focused": True}, "text": '{"a": 1}'}]}
+        args, repaired = self._decode(raw)
+        self.assertEqual((args, repaired), (raw, []))
+
+    def test_strings_that_are_not_json_are_left_for_validation(self):
+        from pydantic import ValidationError
+        args, repaired = self._decode({"state_id": "s1", "actions": [{"action": "click", "target": "the File menu"}]})
+        self.assertEqual(repaired, [])
+        with self.assertRaises(ValidationError):
+            TypeAdapter(list[Action]).validate_python(args["actions"])
+
+    def test_any_tool_schema_is_followed_through_refs(self):
+        from nemocua_agent.model_compat import decode_json_strings
+        schema = {"type": "object", "$defs": {"Step": {"type": "object", "properties": {
+                      "id": {"type": "string"}, "deps": {"type": "array", "items": {"type": "string"}}}}},
+                  "properties": {"steps": {"type": "array", "items": {"$ref": "#/$defs/Step"}},
+                                 "note": {"anyOf": [{"type": "string"}, {"type": "null"}]}}}
+        args, repaired = decode_json_strings(
+            {"steps": '[{"id": "a", "deps": "[\\"b\\"]"}]', "note": "[1]"}, schema)
+        self.assertEqual(args, {"steps": [{"id": "a", "deps": ["b"]}], "note": "[1]"})
+        self.assertEqual(repaired, ["$.steps", "$.steps[0].deps"])
+
+    def test_audit_hooks_repair_and_record_it(self):
+        from nemocua_agent.audit import AuditHooks
+        events = []
+        hooks = AuditHooks(audit=events.append)
+        call = SimpleNamespace(tool_name="computer_action", tool_call_id="c1")
+        tool_def = ToolDefinition(name="computer_action", parameters_json_schema=computer_action_schema())
+        actions = [{"action": "hotkey", "target": {"focused": True}, "keys": ["ctrl", "s"]}]
+        args = asyncio.run(hooks.before_tool_validate(
+            None, call=call, tool_def=tool_def, args=json.dumps({"state_id": "s1", "actions": json.dumps(actions)})))
+        self.assertEqual(args["actions"], actions)
+        self.assertEqual([(e["event"], e["paths"]) for e in events], [("tool_args_repaired", ["$.actions"])])
+        valid = json.dumps({"state_id": "s1", "actions": actions})
+        self.assertIs(asyncio.run(hooks.before_tool_validate(None, call=call, tool_def=tool_def, args=valid)), valid)
+        self.assertEqual(len(events), 1)

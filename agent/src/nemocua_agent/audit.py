@@ -18,6 +18,8 @@ from pydantic_ai.capabilities import Hooks
 from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.models.wrapper import WrapperModel
 
+from .model_compat import decode_json_strings
+
 
 # Provider statuses that describe a temporary condition, not a rejected request.
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})
@@ -170,6 +172,22 @@ class AuditHooks(Hooks):
     async def on_model_request_error(self, ctx, *, request_context, error):
         self.emit("model_error", error=type(error).__name__)
         raise error
+
+    async def before_tool_validate(self, ctx, *, call, tool_def, args):
+        """Decode objects and lists a model sent as JSON strings (see decode_json_strings)."""
+        schema = getattr(tool_def, "parameters_json_schema", None)
+        try:
+            decoded = json.loads(args) if isinstance(args, str) else args
+        except ValueError:
+            return args  # Validation reports it.
+        if not schema or not isinstance(decoded, dict):
+            return args
+        fixed, repaired = decode_json_strings(decoded, schema)
+        if not repaired:
+            return args
+        self.emit("tool_args_repaired", call_id=call.tool_call_id, tool=call.tool_name,
+                  repair="json_string", paths=repaired)
+        return fixed
 
     async def on_tool_validate_error(self, ctx, *, call, tool_def, args, error):
         self.emit("tool_validation_error", call_id=call.tool_call_id, tool=call.tool_name,

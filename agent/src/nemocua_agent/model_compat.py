@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Per-model adjustments to how tools are presented, without changing validation."""
+"""Per-model adjustments to how tools are presented, and generic repair of tool arguments."""
 
 from __future__ import annotations
 
@@ -110,3 +110,91 @@ class FlatActionSchema(AbstractCapability):
                 action = {k: v for k, v in action.items() if v is not None}
             actions.append(action)
         return {**decoded, "actions": actions}
+
+
+def _options(schema, defs) -> list[dict]:
+    """The concrete schemas a value may match: $ref resolved, anyOf/oneOf/allOf expanded."""
+    options, pending = [], [schema]
+    while pending and len(options) + len(pending) < 200:
+        current = pending.pop(0)
+        if not isinstance(current, dict):
+            continue
+        if "$ref" in current:
+            target = defs.get(current["$ref"].rsplit("/", 1)[-1])
+            if target is not None:
+                pending.append(target)
+            continue
+        branches = current.get("anyOf") or current.get("oneOf") or current.get("allOf")
+        if branches:
+            pending.extend(branches)
+            continue
+        options.append(current)
+    return options
+
+
+def _accepts_text(options: list[dict]) -> bool:
+    for option in options:
+        kind = option.get("type")
+        kinds = kind if isinstance(kind, list) else [kind] if kind else []
+        if "string" in kinds or isinstance(option.get("const"), str):
+            return True
+        if any(isinstance(value, str) for value in option.get("enum", ())):
+            return True
+        if not kinds and not any(key in option for key in
+                                 ("properties", "items", "const", "enum", "additionalProperties")):
+            return True  # Unconstrained: any value, text included.
+    return False
+
+
+def _matches(option: dict, value: dict) -> bool:
+    """Whether an object branch fits the value's discriminator-like fields (const/enum)."""
+    for name, prop in option.get("properties", {}).items():
+        if name not in value or not isinstance(prop, dict):
+            continue
+        if "const" in prop and value[name] != prop["const"]:
+            return False
+        if "enum" in prop and value[name] not in prop["enum"]:
+            return False
+    return True
+
+
+def _decode(value, schema, defs, path, repaired):
+    options = _options(schema, defs)
+    if not options:
+        return value
+    if isinstance(value, str) and not _accepts_text(options) and value.strip()[:1] in ("{", "["):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, (dict, list)):
+            repaired.append(path)
+            value = parsed
+    if isinstance(value, dict):
+        objects = [o for o in options if "properties" in o or "additionalProperties" in o]
+        objects = [o for o in objects if _matches(o, value)] or objects
+        result = {}
+        for name, item in value.items():
+            forms = [o["properties"][name] for o in objects if name in o.get("properties", {})]
+            forms = forms or [o["additionalProperties"] for o in objects
+                              if isinstance(o.get("additionalProperties"), dict)]
+            result[name] = _decode(item, {"anyOf": forms}, defs, f"{path}.{name}", repaired) if forms else item
+        return result
+    if isinstance(value, list):
+        forms = [o["items"] for o in options if isinstance(o.get("items"), dict)]
+        if forms:
+            return [_decode(item, {"anyOf": forms}, defs, f"{path}[{index}]", repaired)
+                    for index, item in enumerate(value)]
+    return value
+
+
+def decode_json_strings(args: dict, schema: dict) -> tuple[dict, list[str]]:
+    """Replace JSON text with the object or list it encodes where the schema cannot hold text.
+
+    Without a decoding grammar some models (Nemotron 3.5 Super VL under tool_choice=auto) write a
+    nested object or array as a JSON string, e.g. "actions": "[{...}]". Strict validation then
+    rejects every retry. Guided only by the tool's own schema, so it applies to every tool and
+    depth; fields that accept text keep their text. Returns the arguments and the repaired paths.
+    """
+    repaired: list[str] = []
+    return _decode(args, schema, schema.get("$defs", {}), "$", repaired), repaired
