@@ -349,6 +349,8 @@ async def configured_model(settings: ModelSettings, timeout: float, *, transport
         profile = backend_model_profile(settings.profile_model)
         if settings.schema_compatibility == "tagged_unions":
             profile["json_schema_transformer"] = TaggedUnionJsonSchemaTransformer
+        if settings.force_tool_calls is False:
+            profile["supports_forced_tool_choice"] = False
         try:
             yield selected_type(
                 settings.model,

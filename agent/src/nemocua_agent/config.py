@@ -82,6 +82,11 @@ class ModelSettings(SettingsModel):
     # repeats one call until its output cap (1,168 identical waits in one reply); one call per reply
     # ends that. None leaves the provider default (parallel calls allowed).
     parallel_tool_calls: bool | None = None
+    # False sends tool_choice="auto" where the agent would require a tool call. Nemotron's serving
+    # stack decodes required tool calls under a JSON grammar that allows any whitespace, and replies
+    # ran on as blank lines to the output cap; with "auto" the model writes its own tool-call tokens
+    # (compact JSON). A reply without a tool call then gets the usual retry. None keeps forcing.
+    force_tool_calls: bool | None = None
 
     _url = field_validator("base_url")(http_url)
 
