@@ -70,3 +70,24 @@ class ServiceContractTests(unittest.IsolatedAsyncioTestCase):
             exposed = set(TypeAdapter(Action).json_schema()["discriminator"]["mapping"])
             self.assertEqual(supported, exposed, "Every exposed action needs a service golden example")
             self.assertGreaterEqual(len(requests), 30)
+
+
+class JsonStringObjectTests(unittest.TestCase):
+    """Nemotron without a decoding grammar sometimes sends nested objects as JSON strings."""
+
+    def test_target_sent_as_json_string_is_read_as_the_object(self):
+        from pydantic import TypeAdapter
+        action = TypeAdapter(Action).validate_python({
+            "action": "click", "target": '{"point": {"space": "capture_px", "x": 91, "y": 67}}'})
+        self.assertEqual(action.target.point.x, 91)
+
+    def test_text_fields_keep_json_text_as_typed_text(self):
+        from pydantic import TypeAdapter
+        action = TypeAdapter(Action).validate_python({
+            "action": "type_text", "target": {"focused": True}, "text": '{"a": 1}'})
+        self.assertEqual(action.text, '{"a": 1}')
+
+    def test_strings_that_are_not_json_objects_still_fail(self):
+        from pydantic import TypeAdapter, ValidationError
+        with self.assertRaises(ValidationError):
+            TypeAdapter(Action).validate_python({"action": "click", "target": "the File menu"})

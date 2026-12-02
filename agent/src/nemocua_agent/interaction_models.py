@@ -7,13 +7,53 @@ Verified against nemocua-services main-ax (852fe1a). The service owns state vali
 capability checks, action admission and execution; these models describe inputs.
 """
 
-from typing import Annotated, Literal
+import json
+from typing import Annotated, Any, Literal, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+def _accepts_text(annotation: Any) -> bool:
+    """Whether a field can hold a plain string (str, Literal strings, unions containing either)."""
+    if annotation is str:
+        return True
+    origin = get_origin(annotation)
+    if origin is Literal:
+        return any(isinstance(value, str) for value in get_args(annotation))
+    if origin is Annotated:
+        return _accepts_text(get_args(annotation)[0])
+    return any(_accepts_text(arg) for arg in get_args(annotation))
+
+
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _decode_json_objects(cls, data: Any) -> Any:
+        """Read an object sent as a JSON string where the schema expects an object.
+
+        Without a decoding grammar (tool_choice=auto), Nemotron 3.5 Super VL sometimes writes a
+        nested object as a string, e.g. "target": "{\"point\": {...}}"; strict validation then
+        rejected every retry and the step failed. Only fields that are not strings are decoded.
+        """
+        if not isinstance(data, dict):
+            return data
+        decoded = dict(data)
+        for name, value in data.items():
+            field = cls.model_fields.get(name)
+            if field is None or _accepts_text(field.annotation) or not isinstance(value, str):
+                continue
+            text = value.strip()
+            if not text.startswith("{"):
+                continue
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(parsed, dict):
+                decoded[name] = parsed
+        return decoded
 
 
 class Point(Input):
