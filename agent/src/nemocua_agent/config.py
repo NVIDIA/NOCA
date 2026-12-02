@@ -74,6 +74,11 @@ class ModelSettings(SettingsModel):
     # Stream chat requests and assemble the response. Some gateways cut off a non-streamed request
     # after a few minutes, which long thinking can exceed; a streamed response stays open.
     stream: bool = False
+    # False sends tool_choice="auto" where the agent would require a tool call. Nemotron's serving
+    # stack decodes required tool calls under a JSON grammar that allows any whitespace, and replies
+    # ran on as blank lines to the output cap; with "auto" the model writes its own tool-call tokens
+    # (compact JSON). A reply without a tool call then gets the usual retry. None keeps forcing.
+    force_tool_calls: bool | None = None
 
     _url = field_validator("base_url")(http_url)
 

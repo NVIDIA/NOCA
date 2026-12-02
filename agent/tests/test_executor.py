@@ -733,6 +733,23 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         payload = json.loads(seen[-1].content)
         self.assertEqual(payload["max_completion_tokens"], 1024)
         self.assertEqual(payload["temperature"], 0)
+        self.assertEqual(payload["tool_choice"], "required")
+        settings = settings.model_copy(update={"force_tool_calls": False})
+        async with configured_model(
+            settings, 60, transport=httpx2.MockTransport(provider)
+        ) as model:
+            result = await execute_step(
+                step_id="auto",
+                instructions="Finish",
+                profile="terminal_use",
+                settings=self.settings,
+                clients=self.clients,
+                workspace=self.root,
+                approval_required=lambda tool, args: False,
+                model=model,
+            )
+        self.assertEqual(result.status, "completed", result.error)
+        self.assertEqual(json.loads(seen[-1].content)["tool_choice"], "auto")
 
     async def test_configured_parser_is_attached_to_screenshot(self):
         self.settings.parser = self.settings.parser.model_copy(
