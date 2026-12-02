@@ -8,7 +8,7 @@
 # benchmarking_os_2.1_weekly), the AWS role that launches task VMs, and a fallback model key in AWS
 # Secrets Manager. The job builds the agent from this checkout, runs the tasks, streams each finished
 # task into the log and writes the results to the job summary. Traces sync to S3 every 5 minutes.
-# The agent runs on GPT 6.2 Astra.
+# The agent runs on GPT 6.2 Astra, with OSWorld's accessibility tree on by default (both versions).
 name: OSWorld weekly
 # Run title: benchmark and mode, or "not run" for a push without a marker (its jobs are skipped).
 run-name: >-
@@ -41,6 +41,10 @@ on:
       concurrency:
         description: Tasks at a time (1-30)
         default: '12'
+      accessibility:
+        description: Accessibility tree and tree actions (OSWorld 2.1 always uses it; off only applies to 1.0)
+        type: boolean
+        default: true
   # On any branch, a pushed commit whose message starts with [osworld-full], [osworld-smoke],
   # [osworld-2.1-full] or [osworld-2.1-smoke] runs the agent at that commit. Other pushes skip the jobs.
   push:
@@ -126,6 +130,9 @@ jobs:
           CONCURRENCY: ${{ inputs.concurrency || '12' }}
           # Every run of this workflow uses GPT 6.2 Astra (the harness's astra.env role settings).
           OSWORLD_AGENT_MODEL: astra
+          # 1 unless a manual run turned it off (schedules and pushes have no input, so they get 1).
+          # format(): a missing input is '' here, while `inputs.accessibility == false` would be true.
+          OSWORLD_ACCESSIBILITY: ${{ format('{0}', inputs.accessibility) != 'false' && '1' || '0' }}
           NEMOCUA_REF: ${{ github.ref_name }}
           NEMOCUA_SHA: ${{ github.sha }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
@@ -133,7 +140,9 @@ jobs:
         run: |
           case "$BENCHMARK" in
             1.0) harness="$HOME/osworld/september-2026-osworld-1.0" ;;
-            2.1) harness="$HOME/osworld/weekly-2.1" ;;
+            2.1) harness="$HOME/osworld/weekly-2.1"
+                 [ "$OSWORLD_ACCESSIBILITY" = 1 ] \
+                   || { echo "::error::OSWorld 2.1 always runs with the accessibility tree; it can only be turned off for 1.0"; exit 1; } ;;
             *) echo "::error::unknown benchmark '$BENCHMARK'"; exit 1 ;;
           esac
           exec bash "$harness/scripts/launch/weekly_run.sh" "$GITHUB_WORKSPACE" "$MODE" "$CONCURRENCY"
