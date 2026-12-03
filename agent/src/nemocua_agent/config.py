@@ -87,6 +87,11 @@ class ModelSettings(SettingsModel):
     # ran on as blank lines to the output cap; with "auto" the model writes its own tool-call tokens
     # (compact JSON). A reply without a tool call then gets the usual retry. None keeps forcing.
     force_tool_calls: bool | None = None
+    # Most images one request may carry. The NVIDIA gateway rejects a Nemotron 3.5 Super VL request
+    # with more than 25 images (a bare HTTP 400) at any size, and an executor step adds a screenshot
+    # per turn. With N set, each request sends only the newest N images; older ones become a short
+    # note, and the stored history keeps them. None sends every image.
+    max_images: int | None = Field(default=None, gt=0)
 
     _url = field_validator("base_url")(http_url)
 

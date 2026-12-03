@@ -252,6 +252,44 @@ def without_old_images(messages, keep_from):
     return pruned
 
 
+def latest_images_only(messages, limit):
+    """The history with all but the newest `limit` images in requests replaced by a short note.
+
+    Returns the same list when it is within the limit. Message order, tool calls and tool results
+    are unchanged, and the input messages are not modified."""
+    def count(value):
+        if isinstance(value, BinaryContent):
+            return int(value.is_image)
+        if isinstance(value, (list, tuple)):
+            return sum(map(count, value))
+        return 0
+    drop = sum(count(getattr(part, 'content', None)) for message in messages
+               if isinstance(message, ModelRequest) for part in message.parts) - limit
+    if drop <= 0:
+        return messages
+
+    def strip(value):
+        nonlocal drop
+        if drop > 0 and isinstance(value, BinaryContent) and value.is_image:
+            drop -= 1
+            return IMAGE_PLACEHOLDER
+        if isinstance(value, list):
+            return [strip(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(strip(item) for item in value)
+        return value
+
+    pruned = []
+    for message in messages:
+        if drop <= 0 or not isinstance(message, ModelRequest):
+            pruned.append(message)
+            continue
+        pruned.append(replace(message, parts=[
+            replace(part, content=strip(part.content)) if hasattr(part, 'content') else part
+            for part in message.parts]))
+    return pruned
+
+
 class ExecutorCompaction:
     def __init__(self, threshold, artifacts: Path, summarize, emit, max_image_bytes=MAX_IMAGE_BYTES):
         self.threshold = threshold

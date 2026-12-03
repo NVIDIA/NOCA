@@ -51,6 +51,7 @@ from pydantic_ai.exceptions import (IncompleteToolCall, ModelAPIError, ModelHTTP
                                    UnexpectedModelBehavior)
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from pydantic_ai.models.wrapper import WrapperModel
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.profiles.openai import openai_model_profile
 
@@ -58,7 +59,7 @@ from .audit import AuditHooks, ModelRetryPolicy
 from .ledger import step_details as read_step_details
 from .skill_library import assigned_instructions, deferred_capabilities, skills_for
 from .model_compat import FlatActionSchema, needs_flat_actions
-from .compaction import (CompactionError, ExecutorCompaction, archive_lineage, as_plain_conversation, read_archive,
+from .compaction import (CompactionError, ExecutorCompaction, archive_lineage, as_plain_conversation, latest_images_only, read_archive,
                          referenced_archives)
 from .clients import ServiceClients, ServiceError, model_headers, tls_context
 from .config import ConfigurationError, ModelSettings, Settings
@@ -316,6 +317,24 @@ class StreamingChatModel(OpenAIChatModel):
         return stream.get()
 
 
+class ImageLimitModel(WrapperModel):
+    """Sends each request with only its newest `max_images` images (ModelSettings.max_images)."""
+
+    def __init__(self, wrapped, max_images: int):
+        super().__init__(wrapped)
+        self.max_images = max_images
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        return await self.wrapped.request(latest_images_only(messages, self.max_images), model_settings,
+                                          model_request_parameters)
+
+    @asynccontextmanager
+    async def request_stream(self, messages, model_settings, model_request_parameters, run_context=None):
+        async with self.wrapped.request_stream(latest_images_only(messages, self.max_images), model_settings,
+                                               model_request_parameters, run_context) as stream:
+            yield stream
+
+
 @asynccontextmanager
 async def configured_model(settings: ModelSettings, timeout: float, *, transport=None):
     """Own and close the provider transport; SDK retries cannot hide budget usage."""
@@ -352,13 +371,14 @@ async def configured_model(settings: ModelSettings, timeout: float, *, transport
         if settings.force_tool_calls is False:
             profile["supports_forced_tool_choice"] = False
         try:
-            yield selected_type(
+            model = selected_type(
                 settings.model,
                 provider=OpenAIProvider(openai_client=client),
                 settings=model_settings,
                 # Routing aliases do not identify the underlying model capabilities.
                 profile=profile or None,
             )
+            yield ImageLimitModel(model, settings.max_images) if settings.max_images else model
         finally:
             await client.close()
 

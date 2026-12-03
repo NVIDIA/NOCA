@@ -1468,3 +1468,38 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(attempts), 1)
         self.assertEqual(attempts[0]["state_id"], "state_test")
         self.assertEqual(resumed.human_request.approvals[0]["args"]["state_id"], "fresh-state")
+
+
+class ImageLimitModelTests(unittest.IsolatedAsyncioTestCase):
+    async def test_requests_carry_only_the_newest_images(self):
+        from pydantic_ai.messages import BinaryContent, ModelRequest, ModelResponse, UserPromptPart, TextPart
+        from pydantic_ai.models import ModelRequestParameters
+        from pydantic_ai.models.openai import OpenAIChatModel
+        from nemocua_agent.config import ModelSettings
+        sent = []
+        def provider(request):
+            sent.append(json.loads(request.content))
+            return httpx2.Response(200, json={"id": "c", "object": "chat.completion", "created": 1, "model": "m",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}})
+        messages = []
+        for i in range(4):
+            messages += [ModelRequest(parts=[UserPromptPart([f"shot {i}", BinaryContent(b"png%d" % i, media_type="image/png")])]),
+                         ModelResponse(parts=[TextPart("ok")])]
+        messages.append(ModelRequest(parts=[UserPromptPart("next")]))
+        def images(payload):
+            return [part for message in payload["messages"] if isinstance(message.get("content"), list)
+                    for part in message["content"] if part.get("type") == "image_url"]
+        base = ModelSettings(model="m", base_url="http://gateway.test/v1")
+        async with configured_model(base, 60, transport=httpx2.MockTransport(provider)) as model:
+            self.assertIsInstance(model, OpenAIChatModel)  # No limit: the plain model, unchanged.
+            await model.request(messages, None, ModelRequestParameters())
+        async with configured_model(base.model_copy(update={"max_images": 2}), 60,
+                                    transport=httpx2.MockTransport(provider)) as model:
+            await model.request(messages, None, ModelRequestParameters())
+        self.assertEqual(len(images(sent[0])), 4)
+        self.assertEqual(len(images(sent[1])), 2)
+        self.assertIn("An earlier screenshot was removed", json.dumps(sent[1]))
+        # The caller's history keeps every image.
+        self.assertEqual(sum(isinstance(v, BinaryContent) for m in messages if isinstance(m, ModelRequest)
+                             for p in m.parts if isinstance(p.content, list) for v in p.content), 4)

@@ -924,3 +924,36 @@ class RequestSizeCompactionTests(unittest.IsolatedAsyncioTestCase):
         messages = screenshot_history(5, 1_500_000)
         self.assertIs(await self.compactor.process(None, messages), messages)
         self.assertEqual([name for name, _ in self.events], ['context_size'])
+
+
+class ImageLimitTests(unittest.TestCase):
+    @staticmethod
+    def shots(turns):
+        messages = [ModelRequest(parts=[UserPromptPart('Original objective and constraints')])]
+        for i in range(turns):
+            messages.extend([ModelResponse(parts=[ToolCallPart('computer', {'action': 'screenshot'}, str(i))]),
+                             ModelRequest(parts=[ToolReturnPart('computer', {'state_id': f's{i}'}, str(i)),
+                                                 UserPromptPart(['Screenshot:', BinaryContent(b'shot%d' % i, media_type='image/png')])])])
+        return messages
+
+    @staticmethod
+    def contents(messages):
+        return [value for message in messages if isinstance(message, ModelRequest) for part in message.parts
+                if isinstance(part, UserPromptPart) and isinstance(part.content, list) for value in part.content]
+
+    def test_keeps_only_the_newest_images(self):
+        from nemocua_agent.compaction import latest_images_only
+        messages = self.shots(5)
+        pruned = latest_images_only(messages, 2)
+        kept = [value.data for value in self.contents(pruned) if isinstance(value, BinaryContent)]
+        self.assertEqual(kept, [b'shot3', b'shot4'])
+        self.assertEqual(self.contents(pruned).count(IMAGE_PLACEHOLDER), 3)
+        # Tool calls and results stay in place, and the stored history is not modified.
+        self.assertEqual([type(p) for m in pruned for p in m.parts], [type(p) for m in messages for p in m.parts])
+        self.assertEqual(len([v for v in self.contents(messages) if isinstance(v, BinaryContent)]), 5)
+
+    def test_history_within_the_limit_is_returned_unchanged(self):
+        from nemocua_agent.compaction import latest_images_only
+        messages = self.shots(3)
+        self.assertIs(latest_images_only(messages, 3), messages)
+        self.assertIs(latest_images_only(messages, 25), messages)
