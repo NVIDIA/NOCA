@@ -154,6 +154,11 @@ class Assessment(BaseModel):
 
 _LEAKED_PARAMETER = re.compile(r'\s*<parameter name="([^"]+)">')
 _POSITION = re.compile(r"\$?(\d+)")
+# A field whose own value is followed by the rest of the call as markup:
+# '[...]</parameter>\n<parameter name="steps">[...]</parameter>\n</invoke>'
+_TRAILING_PARAMETERS = re.compile(
+    r'(?s)(?P<own>.*?)</parameter>\s*(?P<rest>(?:<parameter name="[^"]+">.*?</parameter>\s*)*)(?:</invoke>)?\s*')
+_PARAMETER = re.compile(r'(?s)<parameter name="([^"]+)">(.*?)</parameter>')
 
 
 def _leaked_value(field: str, text: str):
@@ -168,8 +173,10 @@ def repair_plan_arguments(args):
     """Rebuild propose_plan arguments when the model leaked tool-call markup into them.
 
     Observed forms: a whole field leaked into another (requirements holding
-    '<parameter name="steps">[...]'), and lists split positionally ('<parameter
-    name="$0">...' with later items under "$1", "2"...). Returns repaired arguments
+    '<parameter name="steps">[...]'), a field holding its own value followed by the
+    other fields as markup ('[...]</parameter><parameter name="steps">[...]</parameter>
+    </invoke>', Claude Opus 4.8 via the gateway, 2026-12-03), and lists split
+    positionally ('<parameter name="$0">...' with later items under "$1", "2"...). Returns repaired arguments
     and the fields whose content was lost, or None when the structure cannot be
     recovered unambiguously; normal validation and model correction then apply.
     """
@@ -191,6 +198,16 @@ def repair_plan_arguments(args):
                 continue
             if key not in ("steps", "requirements"):
                 return None  # Nested fields were flattened; their grouping is lost.
+            trailing = _TRAILING_PARAMETERS.fullmatch(value) if isinstance(value, str) else None
+            if trailing is not None and not _LEAKED_PARAMETER.match(value):
+                # The field's own value, then the other parameters leaked after it.
+                parts = [(key, trailing.group("own"))] + _PARAMETER.findall(trailing.group("rest"))
+                for name, text in parts:
+                    if name not in ("steps", "requirements") or name in fields or "<parameter name=" in text:
+                        return None
+                    fields[name] = _leaked_value(name, text)
+                repaired = True
+                continue
             leaked = _LEAKED_PARAMETER.match(value) if isinstance(value, str) else None
             if leaked is None:
                 name, item = key, value
