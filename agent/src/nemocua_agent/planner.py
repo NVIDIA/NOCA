@@ -11,7 +11,7 @@ import mimetypes
 from pathlib import Path
 import re
 from graphlib import CycleError, TopologicalSorter
-from typing import Annotated, Callable, Literal
+from typing import Annotated, Callable, Literal, get_origin
 
 from openai import APITimeoutError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -29,6 +29,28 @@ Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 Nonblank = Annotated[str, Field(min_length=1, pattern=r"\S")]
 
 
+def _decode_json_lists(model: type[BaseModel], data):
+    """Accept a list field sent as a JSON-encoded string ("[...]").
+
+    Some models, through some gateways, serialize nested arrays in tool arguments as strings. The
+    output was otherwise valid, but list validation rejected it on every retry and the task ended
+    invalid_plan before acting. Only a string that decodes to a list is changed; anything else is
+    left for the normal validation to accept or reject.
+    """
+    if not isinstance(data, dict):
+        return data
+    for name, field in model.model_fields.items():
+        value = data.get(name)
+        if isinstance(value, str) and get_origin(field.annotation) is list:
+            try:
+                decoded = json.loads(value)
+            except ValueError:
+                continue
+            if isinstance(decoded, list):
+                data = {**data, name: decoded}
+    return data
+
+
 class PlanStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -39,6 +61,11 @@ class PlanStep(BaseModel):
     dependencies: list[Identifier] = Field(default_factory=list)
     reuse: bool = False
     skills: list[Identifier] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def decode_json_lists(cls, data):
+        return _decode_json_lists(cls, data)
 
     @model_validator(mode="after")
     def known_skills(self) -> PlanStep:
@@ -59,6 +86,11 @@ class Plan(BaseModel):
 
     steps: list[PlanStep] = Field(min_length=1)
     requirements: list[Nonblank] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def decode_json_lists(cls, data):
+        return _decode_json_lists(cls, data)
 
     @model_validator(mode="after")
     def valid_graph(self) -> Plan:
@@ -103,11 +135,21 @@ class RequirementOutcome(BaseModel):
     reason: Nonblank
     evidence: list[Evidence] = Field(default_factory=list)
 
+    @model_validator(mode="before")
+    @classmethod
+    def decode_json_lists(cls, data):
+        return _decode_json_lists(cls, data)
+
 
 class Assessment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     conclusion: Nonblank
     requirements: list[RequirementOutcome] = Field(min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def decode_json_lists(cls, data):
+        return _decode_json_lists(cls, data)
 
 
 _LEAKED_PARAMETER = re.compile(r'\s*<parameter name="([^"]+)">')
