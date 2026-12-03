@@ -281,6 +281,33 @@ class PlannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.error)
         self.assertEqual(efforts, [None])
 
+    async def test_call_to_an_unknown_tool_is_corrected(self):
+        data = {"steps": [step("verify")]}
+        calls = []
+
+        def model(messages, info):
+            calls.append(messages)
+            if len(calls) == 1:
+                return ModelResponse(parts=[ToolCallPart("capture_px", {})])
+            return ModelResponse(parts=[ToolCallPart("propose_plan", data)])
+
+        result = await create_plan("verify", settings=self.settings, request_budget=5, model=FunctionModel(model))
+        self.assertIsNone(result.error)
+        self.assertEqual(result.output.steps[0].id, "verify")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("Unknown tool name: 'capture_px'", str(calls[1][-1]))
+
+    async def test_repeated_unknown_tool_calls_stop_after_two_corrections(self):
+        calls = []
+
+        def model(messages, info):
+            calls.append(messages)
+            return ModelResponse(parts=[ToolCallPart("terminal_use", {"command": "ls"})])
+
+        result = await create_plan("verify", settings=self.settings, request_budget=10, model=FunctionModel(model))
+        self.assertEqual(result.error, "invalid_plan")
+        self.assertEqual(len(calls), 3)
+
     async def test_repeated_invalid_output_stops_after_two_corrections(self):
         calls = []
 

@@ -445,8 +445,11 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
             instructions=(instructions + f"\nUse at most {settings.limits.max_steps} steps." + server_summary(settings)
                           + note),
             output_type=output_types,
-            # Let the model correct typed output; never retry execution tools.
-            retries={"output": 2, "tools": 0},
+            # Let the model correct typed output. The planner has no execution tools, so the tools
+            # budget only covers calls to tools that do not exist here (a model replying with
+            # tool_choice=auto named executor tools such as "terminal_use"): the model is told the
+            # available names and corrects itself, as for invalid output, instead of failing the plan.
+            retries={"output": 2, "tools": 2},
             capabilities=[hooks],
         )
         if review is not None:
