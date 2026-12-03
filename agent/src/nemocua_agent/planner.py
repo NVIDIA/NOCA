@@ -186,7 +186,7 @@ def repair_plan_arguments(args):
         except ValueError:
             return None
     if not isinstance(args, dict) or not any(
-            (isinstance(v, str) and "<parameter name=" in v) or _POSITION.fullmatch(k)
+            (isinstance(v, str) and ("<parameter name=" in v or "</parameter>" in v)) or _POSITION.fullmatch(k)
             for k, v in args.items()):
         return None
     fields, lost, positional, repaired = {}, [], {}, False
