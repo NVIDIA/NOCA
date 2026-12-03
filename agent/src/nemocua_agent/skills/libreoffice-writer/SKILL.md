@@ -13,8 +13,8 @@ profiles: [computer_use, terminal_use]
 - "At the cursor" means where the text cursor already is: do not click in the document first. Use the
   menu or keyboard so the cursor stays put.
 - Table at the cursor: Table > Insert Table (Ctrl+F12), set columns and rows, Insert.
-- Text to table: select the lines, Table > Convert > Text to Table, choose the separator
-  (Other: `,` for comma-separated text).
+- Text to table: select the lines, Table > Convert > Text to Table, choose the separator the text
+  uses (Tabs, Semicolons, Paragraph, or Other with any character).
 - Image at the cursor: Insert > Image, choose the file.
 - Page break: Insert > Page Break (Ctrl+Enter) at the point where the new page should start.
 - Line spacing: select the paragraphs, Format > Paragraph > Indents & Spacing > Line spacing.

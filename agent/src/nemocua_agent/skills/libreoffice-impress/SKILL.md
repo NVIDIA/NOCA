@@ -22,8 +22,7 @@ profiles: [computer_use, terminal_use]
 - Table: Insert > Table, set columns and rows.
 - Position and size: select the object, Format > Position and Size (F4). For "bottom of the slide",
   set Y so that Y + height equals the slide height (Slide > Slide Properties shows it), or use
-  Shape > Align Objects > Bottom with only that object selected. For an image that should cover the
-  slide, set position 0, 0 and the slide's width and height.
+  Shape > Align Objects > Bottom with only that object selected.
 - Press Esc to leave text editing before moving to another slide or saving.
 
 ## Verification

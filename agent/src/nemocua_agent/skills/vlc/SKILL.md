@@ -16,15 +16,13 @@ profiles: [computer_use, terminal_use]
   requested path afterwards.
 - Preferences: Tools > Preferences. The Simple view covers interface, audio, video and hotkeys;
   "Show settings: All" (bottom left) opens every option:
-  - Interface > Main interfaces > Qt: look and behaviour of the Qt window (splash screen, slider and
-    system tray options).
-  - Playlist and Interface > Instances: whether VLC reuses one window or opens one per file.
-  - Hotkeys (Simple view): the Global column sets keys that work while another app has focus.
+  - Interface > Main interfaces > Qt: options of the main window's look and behaviour.
+  - Interface and Playlist: options for how VLC starts and handles files.
+  - Hotkeys: each action's key, and keys that work while another app has focus.
   Click Save. Settings live in ~/.config/vlc/vlcrc; VLC writes it on Save and on exit, so edit that
   file only while VLC is closed.
-- A corrected or converted copy (rotate, flip, extract audio, change format): playback effects do not
-  change the file. Write a new file with ffmpeg (e.g. `-vf hflip`, `-vf vflip`, `-vf transpose=1`;
-  audio only: `-vn` with the target codec) or with Media > Convert/Save.
+- A changed or converted copy of a file: playback effects (Tools > Effects and Filters) do not change
+  the file. Write a new file with ffmpeg or with Media > Convert/Save, and check it plays.
 
 ## Verification
 - Check the setting stuck: reopen Tools > Preferences, or `grep` the key in ~/.config/vlc/vlcrc.

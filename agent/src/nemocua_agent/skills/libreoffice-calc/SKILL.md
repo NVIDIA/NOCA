@@ -18,7 +18,8 @@ profiles: [computer_use, terminal_use]
   row in the Name Box, press Ctrl+D. Do not type cells one by one.
 - Keep results live: enter formulas (`=SUM(...)`, `=VLOOKUP(...)`, `=B2*C2`), not computed numbers,
   unless the request asks for values. A total's range must cover every item row and nothing else.
-- Time values are fractions of a day: hours × rate is `=time_cell*24*rate_cell`.
+- Dates and times are numbers (a time is a fraction of a day): check a cell's type before doing
+  arithmetic with it, and convert units explicitly.
 - Several rows at once: Ctrl+click their row headers, then right-click > Hide Rows (or Delete Rows).
 - New sheet: Sheet > Insert Sheet, set its name exactly as requested and its position.
 - Pivot table: select the data with its header row, Insert > Pivot Table > Current selection. Drag
