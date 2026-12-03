@@ -60,3 +60,14 @@ def test_repair_refuses_unknown_or_duplicate_trailing_fields():
     base = json.dumps(["x"]) + '</parameter>\n'
     assert repair_plan_arguments({"requirements": base + '<parameter name="other">1</parameter>'}) is None
     assert repair_plan_arguments({"requirements": base + '<parameter name="requirements">["y"]</parameter>'}) is None
+
+
+def test_repair_assessment_with_trailing_markup():
+    from nemocua_agent.planner import repair_assessment_arguments
+    outcome = {"requirement_id": "r1", "status": "satisfied", "reason": "GME sold", "evidence": []}
+    leaked = {"conclusion": "Sold all GME and bought VTI.</parameter>\n<parameter name=\"requirements\">"
+              + json.dumps([outcome]) + "</parameter>\n</invoke>\n"}
+    assessment = Assessment.model_validate(repair_assessment_arguments(leaked))
+    assert assessment.conclusion == "Sold all GME and bought VTI." and assessment.requirements[0].status == "satisfied"
+    assert repair_assessment_arguments({"conclusion": "ok", "requirements": [outcome]}) is None
+    assert repair_assessment_arguments({"conclusion": "x</parameter><parameter name=\"other\">1</parameter>"}) is None

@@ -242,6 +242,38 @@ def repair_plan_arguments(args):
     return fields, sorted(set(lost) - set(fields))
 
 
+def repair_assessment_arguments(args):
+    """Rebuild assess arguments when one field holds its own value followed by the others as markup
+    ('...</parameter><parameter name="requirements">[...]</parameter></invoke>'), the form propose_plan
+    showed with Claude Opus 4.8. Returns the repaired arguments, or None when nothing needs or allows repair."""
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return None
+    if not isinstance(args, dict) or not any(isinstance(v, str) and "</parameter>" in v for v in args.values()):
+        return None
+    allowed, fields = ("conclusion", "requirements"), {}
+    try:
+        for key, value in args.items():
+            if key not in allowed:
+                return None
+            trailing = _TRAILING_PARAMETERS.fullmatch(value) if isinstance(value, str) else None
+            parts = ([(key, trailing.group("own"))] + _PARAMETER.findall(trailing.group("rest"))
+                     if trailing is not None else [(key, value)])
+            for name, text in parts:
+                if name not in allowed or name in fields or (isinstance(text, str) and "<parameter name=" in text):
+                    return None
+                if name == "requirements" and isinstance(text, str):
+                    text = json.loads(text.strip())
+                elif isinstance(text, str):
+                    text = text.strip()
+                fields[name] = text
+    except ValueError:
+        return None
+    return fields
+
+
 class _PlanningRequests(AuditHooks):
     def __init__(self, limit: int | None, on_request=None, audit=None, retry=None):
         super().__init__(audit, retry=retry)
@@ -274,6 +306,11 @@ class _PlanningRequests(AuditHooks):
                 steps = output.get("steps")
                 self.emit("plan_arguments_repaired", lost_fields=lost,
                           steps=len(steps) if isinstance(steps, list) else None)
+        elif call is not None and call.tool_name == "assess":
+            repaired = repair_assessment_arguments(output)
+            if repaired is not None:
+                output = repaired
+                self.emit("assessment_arguments_repaired")
         return output
 
     async def on_output_validate_error(self, ctx, *, output_context, output, error):
