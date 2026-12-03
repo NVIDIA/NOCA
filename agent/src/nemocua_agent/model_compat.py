@@ -158,6 +158,43 @@ def _matches(option: dict, value: dict) -> bool:
     return True
 
 
+def _recover_leaked_fields(value: dict, objects: list[dict], defs, path, repaired) -> dict:
+    """Split a string field that also holds the object's later fields.
+
+    Observed: "steps": '[...], "requirements": [...]' -- the model closed the steps array, then
+    wrote the remaining fields inside the same string. Read as the object's own text
+    ('{"steps": <string>}'), it parses into fields the schema defines. Applied only to fields that
+    cannot hold text, only when every recovered name is a property of the object, and never over a
+    different value the object already has.
+    """
+    names = {name for o in objects for name in o.get("properties", {})}
+    for key, item in list(value.items()):
+        if not isinstance(item, str) or item.strip()[:1] not in ("{", "["):
+            continue
+        forms = [o["properties"][key] for o in objects if key in o.get("properties", {})]
+        if not forms or _accepts_text(_options({"anyOf": forms}, defs)):
+            continue
+        try:
+            json.loads(item)
+            continue  # Plain JSON text: the decoder below handles it.
+        except ValueError:
+            pass
+        text = "{%s: %s}" % (json.dumps(key), item.strip())
+        try:
+            merged, end = json.JSONDecoder().raw_decode(text)
+        except ValueError:
+            continue
+        if (not isinstance(merged, dict) or len(merged) < 2 or not set(merged) <= names
+                or text[end:].strip("} \t\r\n")):
+            continue
+        if any(name != key and value.get(name) not in (None, "", [], {}) and value[name] != merged[name]
+               for name in merged):
+            continue
+        value = {**value, **merged}
+        repaired.append(f"{path}.{key}+{'+'.join(n for n in merged if n != key)}")
+    return value
+
+
 def _decode(value, schema, defs, path, repaired):
     options = _options(schema, defs)
     if not options:
@@ -173,6 +210,7 @@ def _decode(value, schema, defs, path, repaired):
     if isinstance(value, dict):
         objects = [o for o in options if "properties" in o or "additionalProperties" in o]
         objects = [o for o in objects if _matches(o, value)] or objects
+        value = _recover_leaked_fields(value, objects, defs, path, repaired)
         result = {}
         for name, item in value.items():
             forms = [o["properties"][name] for o in objects if name in o.get("properties", {})]

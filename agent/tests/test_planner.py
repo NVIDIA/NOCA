@@ -281,6 +281,25 @@ class PlannerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.error)
         self.assertEqual(efforts, [None])
 
+    async def test_fields_written_inside_the_steps_string_are_recovered(self):
+        # Recorded shape (full Nemotron run): the steps array closed inside the string, then requirements.
+        calls = []
+        leaked = json.dumps([step("verify")]) + ',\n"requirements": ["Verify the output"]'
+
+        def model(messages, info):
+            calls.append(messages)
+            return ModelResponse(parts=[ToolCallPart("propose_plan", {"steps": leaked})])
+
+        events = []
+        result = await create_plan("verify", settings=self.settings, request_budget=5,
+                                   model=FunctionModel(model), audit=events.append)
+        self.assertIsNone(result.error)
+        self.assertEqual([s.id for s in result.output.steps], ["verify"])
+        self.assertEqual(result.output.requirements, ["Verify the output"])
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(any(e.get("event") == "plan_arguments_repaired" and e.get("repair") == "json_string"
+                            for e in events))
+
     async def test_call_to_an_unknown_tool_is_corrected(self):
         data = {"steps": [step("verify")]}
         calls = []

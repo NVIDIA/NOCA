@@ -133,3 +133,39 @@ class JsonStringArgsTests(unittest.TestCase):
         valid = json.dumps({"state_id": "s1", "actions": actions})
         self.assertIs(asyncio.run(hooks.before_tool_validate(None, call=call, tool_def=tool_def, args=valid)), valid)
         self.assertEqual(len(events), 1)
+
+
+class LeakedFieldsTests(unittest.TestCase):
+    """A model may close one field's array, then write the object's later fields inside the same string."""
+
+    SCHEMA = {"type": "object", "properties": {
+        "steps": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}}}},
+        "requirements": {"type": "array", "items": {"type": "string"}},
+        "note": {"type": "string"}}}
+
+    def decode(self, args):
+        from nemocua_agent.model_compat import decode_json_strings
+        return decode_json_strings(args, self.SCHEMA)
+
+    def test_later_fields_inside_a_list_string_are_recovered(self):
+        leaked = '[{"id": "a"}, {"id": "b"}],\n"requirements": ["r1", "r2"]'
+        fixed, paths = self.decode({"steps": leaked})
+        self.assertEqual(fixed, {"steps": [{"id": "a"}, {"id": "b"}], "requirements": ["r1", "r2"]})
+        self.assertEqual(paths, ["$.steps+requirements"])
+        # A closing brace the model added for the object is tolerated.
+        fixed, _ = self.decode({"steps": leaked + "}"})
+        self.assertEqual(fixed["requirements"], ["r1", "r2"])
+
+    def test_left_alone_when_unsafe(self):
+        # Unknown field names, a conflicting existing value, text fields and unparsable text stay as sent.
+        for args in ({"steps": '[{"id": "a"}], "other": [1]'},
+                     {"steps": '[{"id": "a"}], "requirements": ["x"]', "requirements": ["y"]},
+                     {"note": '[1], "requirements": ["x"]'},
+                     {"steps": '[{"id": "a"}, "requirements": ["x"]'}):
+            fixed, paths = self.decode(args)
+            self.assertEqual((fixed, paths), (args, []), args)
+
+    def test_same_value_already_present_is_not_a_conflict(self):
+        fixed, paths = self.decode({"steps": '[{"id": "a"}], "requirements": ["x"]', "requirements": ["x"]})
+        self.assertEqual(fixed, {"steps": [{"id": "a"}], "requirements": ["x"]})
+        self.assertEqual(len(paths), 1)

@@ -20,6 +20,7 @@ from pydantic_ai.exceptions import ModelHTTPError, ModelRetry, UnexpectedModelBe
 from pydantic_ai.models import Model
 
 from .audit import AuditHooks, ModelRetryPolicy
+from .model_compat import decode_json_strings
 from .config import ConfigurationError, Settings
 from .mcp import server_summary
 from .executor import Profile, configured_model, output_truncated
@@ -215,6 +216,19 @@ class _PlanningRequests(AuditHooks):
                 steps = output.get("steps")
                 self.emit("plan_arguments_repaired", lost_fields=lost,
                           steps=len(steps) if isinstance(steps, list) else None)
+        # Lists sent as JSON text, and later fields written inside an earlier field's string
+        # (decode_json_strings), as for executor tools.
+        schema = getattr(output_context.tool_def, "parameters_json_schema", None)
+        if call is not None and schema:
+            try:
+                args = json.loads(output) if isinstance(output, str) else output
+            except ValueError:
+                return output
+            if isinstance(args, dict):
+                fixed, paths = decode_json_strings(args, schema)
+                if paths:
+                    self.emit("plan_arguments_repaired", repair="json_string", paths=paths)
+                    output = fixed
         return output
 
     async def on_output_validate_error(self, ctx, *, output_context, output, error):
