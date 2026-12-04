@@ -299,7 +299,10 @@ Do not repeat an action because its result was lost. If its effect is still unkn
 request clarification; new action approvals are enforced by the orchestrator.
 When context lists skills, give each step the skills (at most 3) whose description
 matches that step's work and whose profiles include the step's profile; leave skills
-empty when none fits. Assigned skills are given to the step's executor in full.
+empty when none fits. A skill for an application belongs to every step that works in that
+application, the first one included, and to no step that works only in another application.
+Name the application a step works in within its description. Assigned skills are given to
+the step's executor in full.
 Follow a planning skill's planning_notes when choosing how to split work. Skills are
 know-how, not requirements: do not add steps or requirements because a skill exists.
 """

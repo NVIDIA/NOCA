@@ -218,6 +218,9 @@ class Limits(SettingsModel):
 class SkillSettings(SettingsModel):
     # Executors see the packaged skill catalog and load skills on demand.
     enabled: bool = True
+    # Also give a step the skills whose `apps` names appear in its description, besides those the
+    # planner assigned (at most MAX_ASSIGNED in all). Off by default.
+    auto_attach: bool = False
 
 
 class MCPOAuthSettings(SettingsModel):

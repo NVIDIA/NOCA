@@ -26,7 +26,7 @@ from .config import Settings
 from .executor import (NON_EVIDENCE_TOOLS, ExecutionResult, Observation, SubstepLimitExceeded, execute_step, needs_approval,
                        pending_approvals, screenshot_bytes)
 from .planner import Assessment, Clarification, Plan, PlanStep, assess_task, create_plan
-from .skill_library import catalog, verification_checks
+from .skill_library import catalog, verification_checks, with_app_skills
 from .store import Store, StoreError
 
 
@@ -638,7 +638,13 @@ class Orchestrator:
         """How each current-plan step's kind of work is normally confirmed, from its assigned skills."""
         if not self.settings.skills.enabled or not self.plan:
             return {}
-        return {step.id: checks for step in self.plan.steps if (checks := verification_checks(step.skills))}
+        return {step.id: checks for step in self.plan.steps if (checks := verification_checks(self._step_skills(step)))}
+
+    def _step_skills(self, step):
+        """The planner's skills for a step, plus app skills its description names when auto_attach is on."""
+        if not (self.settings.skills.enabled and self.settings.skills.auto_attach):
+            return step.skills
+        return with_app_skills(step.skills, step.description, step.profile)
 
     async def _handle_controls(self):
         controls = self._controls()
@@ -1006,7 +1012,7 @@ class Orchestrator:
     async def _execute_batch(self, batch, allocation):
         cancel = asyncio.Event()
         tasks = [asyncio.create_task(execute_step(
-            step_id=step.id, instructions=step.description, profile=step.profile, skills=step.skills,
+            step_id=step.id, instructions=step.description, profile=step.profile, skills=self._step_skills(step),
             settings=self.settings, clients=self.clients,
             workspace=self.store.root / "workspace" / self.task_id,
             approval_required=self.approval_required, task_context=json.dumps(self._context("executor", step.id)),

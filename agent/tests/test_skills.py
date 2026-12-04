@@ -353,3 +353,37 @@ class OrchestratorSkillTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AppSkillTests(unittest.TestCase):
+    def library(self, root):
+        for name, apps, profiles in (("libreoffice-calc", "[LibreOffice Calc, Calc, spreadsheet]", "[computer_use]"),
+                                     ("vs-code", "[VS Code, Visual Studio Code]", "[computer_use, terminal_use]"),
+                                     ("plain", None, "[computer_use]")):
+            (root / name).mkdir()
+            meta = f"name: {name}\ndescription: d\nprofiles: {profiles}\n" + (f"apps: {apps}\n" if apps else "")
+            (root / name / "SKILL.md").write_text(f"---\n{meta}---\nBody\n")
+        return root
+
+    def test_names_in_the_description_attach_skills(self):
+        from nemocua_agent.skill_library import with_app_skills
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.library(Path(temp))
+            self.assertEqual(with_app_skills([], "Fill column D in the open LibreOffice Calc sheet", "computer_use", root),
+                             ["libreoffice-calc"])
+            self.assertEqual(with_app_skills(["plain"], "Open the folder in VS Code", "computer_use", root),
+                             ["plain", "vs-code"])
+            # Whole words only, profile respected, assigned order kept, at most three in all.
+            self.assertEqual(with_app_skills([], "Run the calculation script", "computer_use", root), [])
+            self.assertEqual(with_app_skills([], "Edit settings in VS Code", "browser_use", root), [])
+            self.assertEqual(with_app_skills(["a", "plain"], "Calc and VS Code", "computer_use", root),
+                             ["plain", "libreoffice-calc", "vs-code"])
+
+    def test_apps_must_be_names(self):
+        from nemocua_agent.skill_library import parse_skill, SkillError
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "x"
+            path.mkdir()
+            (path / "SKILL.md").write_text("---\nname: x\ndescription: d\napps: [1]\n---\nBody\n")
+            with self.assertRaises(SkillError):
+                parse_skill(path / "SKILL.md")

@@ -12,6 +12,7 @@ instructions (the Agent Skills format that pydantic-ai-harness also reads).
     kind: planning            # planning: changes how a task is split into steps
                               # execution: how to do something within a step
     profiles: [terminal_use]  # executor profiles that see it
+    apps: [ffmpeg]            # optional: names that, in a step's description, attach the skill
     ---
     Instructions. An optional "## Verification" section says how to check the result;
     a planning skill's optional "## Planning" section is shown to the planner.
@@ -55,6 +56,7 @@ class Skill:
     kind: str
     profiles: tuple[str, ...]
     body: str
+    apps: tuple[str, ...] = ()
 
     def section(self, title: str) -> str:
         """The body's "## <title>" section, up to the next level-2 heading."""
@@ -102,7 +104,13 @@ def parse_skill(path: Path) -> Skill:
         profiles = [profiles]
     if not profiles or any(p not in PROFILES for p in profiles):
         raise SkillError(f"{path}: profiles must be a non-empty list from {', '.join(PROFILES)}")
-    return Skill(name, description, kind, tuple(dict.fromkeys(profiles)), match.group(2).strip())
+    apps = meta.get("apps", [])
+    if isinstance(apps, str):
+        apps = [apps]
+    if not isinstance(apps, list) or any(not isinstance(a, str) or not a.strip() for a in apps):
+        raise SkillError(f"{path}: apps must be a list of names")
+    return Skill(name, description, kind, tuple(dict.fromkeys(profiles)), match.group(2).strip(),
+                 tuple(a.strip() for a in apps))
 
 
 def load_library(directory: Path | None = None) -> dict[str, Skill]:
@@ -178,3 +186,19 @@ def verification_checks(names, directory: Path | None = None) -> dict[str, str]:
     library = load_library(directory)
     return {name: library[name].verification for name in names
             if name in library and library[name].verification}
+
+
+def with_app_skills(names, text: str, profile: str, directory: Path | None = None) -> list[str]:
+    """The assigned skills plus any whose `apps` names appear in `text` (whole words, any case),
+    that serve `profile`, up to MAX_ASSIGNED in all. Assigned skills keep their order and come first."""
+    library = load_library(directory)
+    result = [name for name in names if name in library]
+    lowered = text.lower()
+    for skill in library.values():
+        if len(result) >= MAX_ASSIGNED:
+            break
+        if skill.name in result or profile not in skill.profiles:
+            continue
+        if any(re.search(rf"(?<![\w-]){re.escape(app.lower())}(?![\w-])", lowered) for app in skill.apps):
+            result.append(skill.name)
+    return result
