@@ -1,37 +1,30 @@
 ---
 name: vlc
 description: >-
-  Using VLC media player: playing files and network streams, snapshots, preferences (interface and
-  appearance, recordings and snapshot folders, instances, hotkeys), and saving a converted or
-  corrected copy of a video. Use for any step that plays media in VLC or changes VLC's settings.
+  Using VLC media player: working in the running player, finding and changing preferences, where
+  VLC keeps its settings, and producing changed media files. Use for any step that plays media in
+  VLC or changes VLC's settings.
 kind: execution
 profiles: [computer_use, terminal_use]
 apps: [VLC]
 ---
-## Do
-- If VLC is already open, work in that window: Media > Open File and type the full path, or Media >
-  Open Network Stream for a URL, then Play. Starting `vlc FILE` from a terminal launches a second
-  player and leaves the open one idle; use the terminal only when VLC is not running. When asked to
-  play something, leave it playing.
-- Snapshot: Video > Take Snapshot saves the current frame to the snapshot folder (default
-  ~/Pictures); folder, name prefix and format are in Tools > Preferences > Video. "This part" means
-  the frame on screen: take one snapshot without seeking or restarting. Move or rename the file
-  afterwards if a path is requested.
-- Preferences: Tools > Preferences. The Simple view covers interface, audio, video, input and
-  hotkeys; "Show settings: All" (bottom left) opens every option, grouped as Interface (main
-  interface look and behaviour), Input / Codecs (including the record directory), Video, Audio and
-  Hotkeys. Click Save.
-- Folder fields take absolute paths (`/home/USER/...`) or Browse; VLC stores the text as typed, so
-  `~` is not expanded.
+## How VLC behaves
+- If VLC is already running, work in that window (its Media menu opens files and streams).
+  Starting `vlc` from a terminal launches a second player and leaves the open one as it was.
+- Tools > Preferences has a Simple view and, under "Show settings: All" (bottom left), the full
+  tree of every option. Changes take effect when you click Save.
 - Settings live in ~/.config/vlc/vlcrc. Each key has a comment with its label above it, so
-  `grep -n -B1 -i 'WORDS' ~/.config/vlc/vlcrc` finds the key for a label. VLC writes the file on Save
-  and on exit, so edit it only while VLC is closed, and set only keys that exist.
-- A changed or converted copy of a file: playback effects (Tools > Effects and Filters) do not change
-  the file. Write a new file with ffmpeg or with Media > Convert/Save, and check it plays.
+  `grep -n -B1 -i 'WORDS' ~/.config/vlc/vlcrc` finds the key for a label shown in Preferences.
+  VLC rewrites the file on Save and on exit, so edit it only while VLC is closed, and set only
+  keys that exist.
+- Path fields store the text as typed: use absolute paths (`/home/USER/...`) or Browse; `~` is not
+  expanded.
+- Playback effects and filters change only what is shown, not the file. A changed copy of a file
+  must be written (ffmpeg or Media > Convert/Save).
 
 ## Verification
-- Check the setting stuck: reopen Tools > Preferences, or `grep` the key in ~/.config/vlc/vlcrc.
-- For a written file, check it with `ffprobe` (streams, duration) and look at one frame.
+- Reopen Preferences, or `grep` the key in ~/.config/vlc/vlcrc, to confirm a setting stuck.
+- Check a written file with `ffprobe` (streams, duration) and look at one frame.
 
 ## Finish
 - Leave one VLC window open (and playing, if asked) with no dialog open.

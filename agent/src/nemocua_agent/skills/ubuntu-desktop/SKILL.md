@@ -1,37 +1,36 @@
 ---
 name: ubuntu-desktop
 description: >-
-  Working on the Ubuntu GNOME desktop and in its terminal: files and folders, copying and finding
-  files, running commands in the open terminal, GNOME Settings (default applications, background,
-  accessibility and text size, display, power), gsettings, and GNOME Terminal preferences. Use for
-  any step that changes system settings or works with files from a terminal or the file manager.
+  Working on the Ubuntu GNOME desktop and in its terminal: which directory "here" means, running
+  commands in the open terminal safely, working with files and folders, and finding, changing and
+  checking GNOME settings. Use for any step that works with files from a terminal or changes
+  system settings.
 kind: execution
 profiles: [computer_use, terminal_use]
-apps: [terminal, GNOME, Ubuntu, file manager, desktop background, wallpaper, default application]
+apps: [terminal, GNOME, Ubuntu, file manager]
 ---
-## Do
+## Terminal and files
 - "Here" or "the current directory" is the one open on screen: the prompt path of the terminal
-  already open, or the folder shown in the file manager. A new terminal and the terminal tool start
-  in `~`; `cd` to that directory first, and prefer typing into the terminal that is already open.
-- Before creating a folder the request names, look for an existing one with that name and use it.
+  that is already open, or the folder shown in the file manager. A new terminal and the terminal
+  tool start in `~`; change to that directory first. Prefer typing into the terminal that is
+  already open.
+- After each command, check that the normal prompt came back. A `>` prompt means an unclosed quote
+  or heredoc: press Ctrl+C and retype the command.
+- Use absolute paths for files a command writes, and list them afterwards (`ls -l`, `find DIR`)
+  rather than trusting earlier output.
+- When the request names a folder, look for an existing one with that name before creating it.
   New files go next to the related files or where the user said.
-- Typing commands: after each one, check the normal prompt came back. A `>` prompt means an
-  unclosed quote or heredoc: Ctrl+C and retype. Use absolute output paths, and `ls -l` the result.
-  Start a GUI program from the visible terminal as `program file &`.
-- Copying a tree: `find SRC -name 'PATTERN'` with `cp --parents` (or `rsync -a --include ...`) keeps
-  directory structure; plain `cp` flattens it.
-- Default applications: Settings > Default Applications sets every file type of a category. From a
-  terminal, set each type in the program's .desktop `MimeType=` list with `xdg-mime default`.
-- Background: Settings > Background (click the picture to apply it), or set both
-  `org.gnome.desktop.background picture-uri` and `picture-uri-dark` to a `file://` URI.
-- Text and zoom: Settings > Accessibility > Large Text changes the text scaling factor; Zoom is the
-  magnifier; Settings > Displays > Scale resizes everything and is a different setting.
-- GNOME Terminal defaults are per profile: Terminal > Preferences > the profile (initial size, font,
-  colours), or gsettings on that profile's path, with the profile id read by command substitution.
+- Start a graphical program from the visible terminal as `program file &` so it stays attached
+  to that terminal.
+
+## Settings
+- GNOME settings are gsettings keys; the Settings app shows most of them and has a search box.
+  `gsettings list-recursively | grep -i WORD` finds keys by name, and `gsettings get` reads one
+  back.
+- Changes made in the Settings app apply immediately.
 
 ## Verification
-- Read settings back with `gsettings get`; list files with `find DIR` or `ls -l`; open a new
-  terminal to check a terminal default.
+- Read settings back with `gsettings get`; list the files and folders you created or changed.
 
 ## Finish
 - Leave windows the user opened as they were, with no dialog open.

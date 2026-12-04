@@ -1,35 +1,32 @@
 ---
 name: vs-code
 description: >-
-  Using Visual Studio Code: opening folders and files, user and workspace settings, settings.json
-  and keybindings.json, extensions, explorer and search excludes, editing and indenting code, the
-  integrated terminal. Use for any step in VS Code.
+  Using Visual Studio Code: working in the open window, where its configuration lives, editing
+  configuration files safely, editing code without side effects from editor automation, and
+  checking the result. Use for any step in VS Code.
 kind: execution
 profiles: [computer_use, terminal_use]
 apps: [VS Code, Visual Studio Code, VSCode]
 ---
-## Do
-- If VS Code is already open, work in that window: File > Open Folder, or `code -r DIR` from a
-  terminal. Plain `code DIR` opens a second window and leaves the first unchanged.
-- User settings live in `~/.config/Code/User/settings.json` (what "my settings" means); workspace
-  settings in `.vscode/settings.json` of the open folder. Change them in the Settings UI (File >
-  Preferences > Settings, search the setting) or through "Preferences: Open User Settings (JSON)".
-- Never type JSON into the editor key by key: it auto-closes brackets and quotes and auto-indents,
-  which corrupts the file. Use the Settings UI, or rewrite the file from a terminal with a short
-  Python load / set / dump that keeps the existing keys.
-- Exclude globs (`files.exclude`, `search.exclude`): `**/NAME` matches the file or folder itself;
-  `**/NAME/**` matches only what is inside it.
-- Shortcuts live in `~/.config/Code/User/keybindings.json` as a list of `{key, command, when}`. Add a
-  new entry instead of re-binding a row in the Keyboard Shortcuts editor, which drops the command's
-  default key. Find a command's id in that editor (right-click > Copy Command ID) and limit where the
-  key works with `when`.
-- Extensions: the Extensions view (search, Install) or `code --install-extension ID`.
-- Indent selected lines with Edit > Indent Line / Outdent Line, one level per use, then check.
+## How VS Code behaves
+- If VS Code is already open, work in that window. Launching it again from a terminal can open a
+  second window and leave the first one as it was.
+- User configuration lives in `~/.config/Code/User/` (settings.json, keybindings.json); a
+  folder's own settings live in its `.vscode/` folder. Requests about "my" settings mean the user
+  files.
+- The Settings editor (File > Preferences > Settings) has a search box and shows each setting's
+  key; the Command Palette (View > Command Palette) runs any command by name.
+- The editor auto-closes brackets and quotes and auto-indents as you type. Typing structured text
+  such as JSON key by key into it produces broken files. Change settings in the Settings editor,
+  or write the whole file from a terminal with a short script that loads the JSON, changes the
+  keys and dumps it, keeping existing keys.
+- Repeating an editing action repeats its effect (another indent, another toggle). Check the
+  current state before doing it again.
 
 ## Verification
-- After editing settings or keybindings, parse the file from a terminal (`python3 -m json.tool FILE`)
-  and confirm the key and value. After editing source, `sed -n 'A,Bp' FILE | cat -A` shows tabs,
-  spaces and indentation exactly.
+- Parse configuration files after editing them (`python3 -m json.tool FILE`) and confirm the keys
+  and values. Inspect edited source exactly from a terminal, e.g. `sed -n 'A,Bp' FILE | cat -A`
+  shows tabs and spaces.
 
 ## Finish
-- File > Save (no unsaved dot on the tab); same window, no Command Palette or dialog open.
+- File > Save (no unsaved dot on the tab), same window, no Command Palette or dialog left open.
