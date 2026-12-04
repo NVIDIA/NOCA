@@ -261,3 +261,43 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ServiceError) as caught:
                 await self.clients.interaction.computer_action("state_test", [action])
             self.assertTrue(caught.exception.uncertain)
+
+
+class SplitChordTests(unittest.TestCase):
+    def actions(self, *items):
+        return TypeAdapter(list[Action]).validate_python(list(items))
+
+    def dumped(self, actions):
+        from nemocua_agent.interaction_models import join_split_chords
+        return [a.model_dump(by_alias=True) for a in join_split_chords(actions)]
+
+    def test_lone_modifier_then_letter_becomes_one_hotkey(self):
+        focused = {"focused": True}
+        for first in ({"action": "key_press", "target": focused, "key": "ctrl"},
+                      {"action": "hold_key", "target": focused, "key": "ctrl", "duration_ms": 500},
+                      {"action": "hotkey", "target": focused, "keys": ["ctrl"]}):
+            out = self.dumped(self.actions(first, {"action": "key_press", "target": focused, "key": "s"}))
+            self.assertEqual(out, [{"action": "hotkey", "target": focused, "keys": ["ctrl", "s"]}])
+
+    def test_two_modifiers_and_a_hotkey_are_joined_without_duplicates(self):
+        focused = {"focused": True}
+        out = self.dumped(self.actions({"action": "key_press", "target": focused, "key": "ctrl"},
+                                       {"action": "key_press", "target": focused, "key": "shift"},
+                                       {"action": "hotkey", "target": focused, "keys": ["ctrl", "z"]}))
+        self.assertEqual(out, [{"action": "hotkey", "target": focused, "keys": ["ctrl", "shift", "z"]}])
+
+    def test_other_sequences_are_unchanged(self):
+        focused = {"focused": True}
+        click = {"action": "click", "target": {"point": {"space": "capture_px", "x": 1, "y": 2}}}
+        cases = [
+            [{"action": "hotkey", "target": focused, "keys": ["ctrl", "s"]},
+             {"action": "key_press", "target": focused, "key": "a"}],
+            [{"action": "key_press", "target": focused, "key": "shift"}, click],
+            [{"action": "key_press", "target": focused, "key": "ctrl"},
+             {"action": "key_press", "target": focused, "key": "z", "presses": 3}],
+            [{"action": "key_press", "target": focused, "key": "ctrl"}],
+            [{"action": "type_text", "target": focused, "text": "ctrl"}],
+        ]
+        for case in cases:
+            actions = self.actions(*case)
+            self.assertEqual(self.dumped(actions), [a.model_dump(by_alias=True) for a in actions])

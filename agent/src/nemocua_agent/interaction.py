@@ -15,7 +15,7 @@ from pydantic import Field
 from pydantic_ai import ModelRetry
 
 from .clients import ServiceError, required
-from .interaction_models import Action
+from .interaction_models import Action, join_split_chords
 
 
 def grid_unit(scale: int, *values: float) -> float:
@@ -203,6 +203,7 @@ class ComputerInteraction:
         be reused only with the identical request, never for a different action.
         """
         required(state_id=state_id, actions=actions)
+        actions = join_split_chords(actions)
         data = {"state_id": state_id,
                 "actions": self._to_pixels(state_id, [a.model_dump(by_alias=True) for a in actions]),
                 "deadline_ms": deadline_ms}

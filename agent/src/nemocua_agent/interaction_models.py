@@ -179,3 +179,42 @@ Action = Annotated[
     | Hotkey | HoldKey | ClipboardPaste | SemanticAction | SetText | SetValue | Increment,
     Field(discriminator="action"),
 ]
+
+
+_MODIFIERS = {"ctrl", "control", "ctrlleft", "ctrlright", "ctrl_l", "ctrl_r", "alt", "altleft", "altright",
+              "alt_l", "alt_r", "shift", "shiftleft", "shiftright", "shift_l", "shift_r", "super", "win",
+              "meta", "cmd", "command"}
+
+
+def _is_modifier(key: str) -> bool:
+    return key.strip().lower() in _MODIFIERS
+
+
+def join_split_chords(actions: list) -> list:
+    """Join a modifier sent on its own with the key that follows it into one hotkey.
+
+    Observed (Nemotron): Ctrl+S sent as key_press "ctrl" (or hold_key "ctrl") then key_press "s".
+    Each press is released before the next, so the letter is typed into the document and the
+    shortcut never happens. A lone modifier press has no effect of its own, so joining it with the
+    next single key press or hotkey is what the model meant. Anything else after the modifier
+    (a click, typed text, a repeated key) keeps the actions as they were.
+    """
+    joined, pending = [], []
+    for action in actions:
+        lone = (isinstance(action, KeyPress) and action.presses == 1 and _is_modifier(action.key)
+                or isinstance(action, HoldKey) and _is_modifier(action.key)
+                or isinstance(action, Hotkey) and all(_is_modifier(k) for k in action.keys))
+        if lone:
+            pending.append(action)
+            continue
+        mods = list(dict.fromkeys(k for p in pending for k in (p.keys if isinstance(p, Hotkey) else [p.key])))
+        if mods and isinstance(action, KeyPress) and action.presses == 1:
+            joined.append(Hotkey(action="hotkey", target=action.target, keys=mods + [action.key]))
+        elif mods and isinstance(action, Hotkey):
+            rest = [k for k in action.keys if k.lower() not in {m.lower() for m in mods}]
+            joined.append(Hotkey(action="hotkey", target=action.target, keys=mods + rest))
+        else:
+            joined.extend(pending)
+            joined.append(action)
+        pending = []
+    return joined + pending
