@@ -36,3 +36,5 @@ fallback: true
 
 ## Finish
 - Leave windows the user opened as they were, with no dialog open.
+- If the application cannot do what is asked, say so plainly; do not produce a substitute that
+  only looks like the result.

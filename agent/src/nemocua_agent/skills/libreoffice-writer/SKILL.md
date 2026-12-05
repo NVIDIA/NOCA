@@ -40,3 +40,5 @@ apps: [LibreOffice Writer, Writer]
 ## Finish
 - File > Save; for a .docx file choose "Use Word 2007-365!" to keep the format. Leave the document
   open in Writer with no dialog open.
+- If the application cannot do what is asked, say so plainly; do not produce a substitute that
+  only looks like the result.

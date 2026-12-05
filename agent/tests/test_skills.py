@@ -413,3 +413,27 @@ class FallbackSkillTests(unittest.TestCase):
                                              "computer_use", root), ["chrome"])
             self.assertEqual(with_app_skills(["chrome", "ubuntu-desktop"], "Chrome setting via GNOME",
                                              "computer_use", root), ["chrome", "ubuntu-desktop"])
+
+
+class OpenApplicationHintTests(unittest.TestCase):
+    def test_the_open_application_fills_in_when_no_skill_applies(self):
+        from nemocua_agent.skill_library import with_app_skills
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, extra in (("vs-code", "apps: [VS Code, Visual Studio Code]\n"),
+                                ("libreoffice-writer", "apps: [Writer]\n"),
+                                ("ubuntu-desktop", "apps: [terminal]\nfallback: true\n")):
+                (root / name).mkdir()
+                (root / name / "SKILL.md").write_text(
+                    f"---\nname: {name}\ndescription: d\nprofiles: [computer_use]\n{extra}---\nBody\n")
+            title = "main.py - project - Visual Studio Code"
+            self.assertEqual(with_app_skills([], "Indent lines 2 to 10", "computer_use", root, hint=title),
+                             ["vs-code"])
+            # The hint never overrides an application the step or the planner names.
+            self.assertEqual(with_app_skills([], "Edit the Writer document", "computer_use", root, hint=title),
+                             ["libreoffice-writer"])
+            self.assertEqual(with_app_skills(["libreoffice-writer"], "Edit lines", "computer_use", root,
+                                             hint=title), ["libreoffice-writer"])
+            # A fallback skill on its own does not stop the hint.
+            self.assertEqual(with_app_skills([], "Check in a terminal", "computer_use", root, hint=title),
+                             ["vs-code"])

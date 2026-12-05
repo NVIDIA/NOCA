@@ -28,3 +28,5 @@ apps: [VLC]
 
 ## Finish
 - Leave one VLC window open (and playing, if asked) with no dialog open.
+- If the application cannot do what is asked, say so plainly; do not produce a substitute that
+  only looks like the result.

@@ -41,3 +41,5 @@ apps: [LibreOffice Impress, Impress, presentation, slides, slide]
 - Press Esc to leave menus and text editing, then File > Save; for a .pptx file choose "Use
   PowerPoint Format!". The save worked when the document-modified mark in the status bar clears.
   Leave the presentation open in Normal view with no dialog open.
+- If the application cannot do what is asked, say so plainly; do not produce a substitute that
+  only looks like the result.

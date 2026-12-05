@@ -193,17 +193,21 @@ def verification_checks(names, directory: Path | None = None) -> dict[str, str]:
             if name in library and library[name].verification}
 
 
-def with_app_skills(names, text: str, profile: str, directory: Path | None = None) -> list[str]:
+def with_app_skills(names, text: str, profile: str, directory: Path | None = None, hint: str = "") -> list[str]:
     """The assigned skills plus any whose `apps` names appear in `text` (whole words, any case),
     that serve `profile`, up to MAX_ASSIGNED in all. Assigned skills keep their order and come first.
 
     A fallback skill (general desktop know-how) yields to application skills: it is attached by name
     only when no application skill applies, and an assigned one is dropped when an application skill
-    applies and `text` does not name the fallback's own apps."""
+    applies and `text` does not name the fallback's own apps.
+
+    `hint` (the application open on screen) is consulted only when neither the assignment nor
+    `text` names an application skill."""
     library = load_library(directory)
     lowered = text.lower()
-    named = lambda skill: any(re.search(rf"(?<![\w-]){re.escape(app.lower())}(?![\w-])", lowered)
-                              for app in skill.apps)
+    names_in = lambda skill, words: any(re.search(rf"(?<![\w-]){re.escape(app.lower())}(?![\w-])", words)
+                                        for app in skill.apps)
+    named = lambda skill: names_in(skill, lowered)
     result = [name for name in names if name in library]
     for skill in library.values():
         if len(result) >= MAX_ASSIGNED:
@@ -212,6 +216,11 @@ def with_app_skills(names, text: str, profile: str, directory: Path | None = Non
             continue
         if named(skill):
             result.append(skill.name)
+    if hint and not any(not library[name].fallback for name in result):
+        for skill in library.values():
+            if (len(result) < MAX_ASSIGNED and not skill.fallback and skill.name not in result
+                    and profile in skill.profiles and names_in(skill, hint.lower())):
+                result.append(skill.name)
     if any(not library[name].fallback for name in result):
         return [name for name in result if not library[name].fallback or named(library[name])]
     for skill in library.values():

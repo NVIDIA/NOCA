@@ -5,7 +5,7 @@ description: >-
   exporting behave, editing in place, and checking the result. Use for any step in GIMP.
 kind: execution
 profiles: [computer_use, terminal_use]
-apps: [GIMP]
+apps: [GIMP, GNU Image Manipulation Program]
 ---
 ## How GIMP behaves
 - Edits apply to the active layer, and only inside the selection if there is one. The Layers dock
@@ -32,3 +32,5 @@ apps: [GIMP]
 
 ## Finish
 - Leave GIMP open and focused with the edited image open and no dialog or menu open.
+- If the application cannot do what is asked, say so plainly; do not produce a substitute that
+  only looks like the result.

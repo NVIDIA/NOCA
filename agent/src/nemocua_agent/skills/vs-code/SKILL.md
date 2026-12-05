@@ -30,3 +30,5 @@ apps: [VS Code, Visual Studio Code, VSCode]
 
 ## Finish
 - File > Save (no unsaved dot on the tab), same window, no Command Palette or dialog left open.
+- If the application cannot do what is asked, say so plainly; do not produce a substitute that
+  only looks like the result.

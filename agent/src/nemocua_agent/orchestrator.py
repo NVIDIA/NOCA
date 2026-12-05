@@ -116,7 +116,7 @@ LOW_BUDGET_NOTICE = (
 class Orchestrator:
     def __init__(self, settings: Settings, store: Store, clients: ServiceClients, *,
                  approval_required, planner_model=None, executor_model=None, approve_tools=False, before_prediction=None, execution_context: str = "",
-                 unattended: bool = False, action_budget=None):
+                 unattended: bool = False, action_budget=None, open_application: str = ""):
         if not callable(approval_required):
             raise ValueError("An explicit approval policy is required")
         self.settings, self.store, self.clients = settings, store, clients
@@ -126,6 +126,10 @@ class Orchestrator:
         self.before_prediction = before_prediction
         # Host-supplied capabilities/constraints are separate from user requirements.
         self.execution_context = execution_context
+        # The focused window's title when the task started (e.g. "report.xlsx - LibreOffice Calc"):
+        # with skills.auto_attach, a step whose description names no application gets that
+        # application's skill.
+        self.open_application = open_application
         # No human answers recovery questions; uncertain outcomes are verified by replanning.
         self.unattended = unattended
         # Host-imposed action limit beyond this agent's own, as `() -> (used, limit)`.
@@ -644,7 +648,7 @@ class Orchestrator:
         """The planner's skills for a step, plus app skills its description names when auto_attach is on."""
         if not (self.settings.skills.enabled and self.settings.skills.auto_attach):
             return step.skills
-        return with_app_skills(step.skills, step.description, step.profile)
+        return with_app_skills(step.skills, step.description, step.profile, hint=self.open_application)
 
     async def _handle_controls(self):
         controls = self._controls()

@@ -42,3 +42,5 @@ apps: [LibreOffice Calc, Calc, spreadsheet, workbook]
 ## Finish
 - File > Save; for an .xlsx file choose "Use Excel 2007-365!" to keep the format. Leave the
   workbook open in Calc with no dialog open.
+- If the application cannot do what is asked, say so plainly; do not produce a substitute that
+  only looks like the result.

@@ -27,3 +27,5 @@ apps: [Thunderbird]
 
 ## Finish
 - Leave Thunderbird open with no dialog open, unless a compose window is the result.
+- If the application cannot do what is asked, say so plainly; do not produce a substitute that
+  only looks like the result.
