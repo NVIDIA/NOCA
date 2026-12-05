@@ -157,13 +157,26 @@ class LeakedFieldsTests(unittest.TestCase):
         self.assertEqual(fixed["requirements"], ["r1", "r2"])
 
     def test_left_alone_when_unsafe(self):
-        # Unknown field names, a conflicting existing value, text fields and unparsable text stay as sent.
-        for args in ({"steps": '[{"id": "a"}], "other": [1]'},
-                     {"steps": '[{"id": "a"}], "requirements": ["x"]', "requirements": ["y"]},
-                     {"note": '[1], "requirements": ["x"]'},
+        # Text fields and unparsable text stay as sent.
+        for args in ({"note": '[1], "requirements": ["x"]'},
                      {"steps": '[{"id": "a"}, "requirements": ["x"]'}):
             fixed, paths = self.decode(args)
             self.assertEqual((fixed, paths), (args, []), args)
+
+    def test_leading_list_is_kept_when_the_rest_cannot_be_recovered(self):
+        # A trailing separator, unknown later fields, or a later field that conflicts with one the
+        # object already has: the list the string starts with is kept, the leftovers are dropped.
+        for args, expected in (
+                ({"steps": '[{"id": "a"}],'}, {"steps": [{"id": "a"}]}),
+                ({"steps": '[{"id": "a"}], "other": [1]'}, {"steps": [{"id": "a"}]}),
+                ({"steps": '[{"id": "a"}], "requirements": ["x"]', "requirements": ["y"]},
+                 {"steps": [{"id": "a"}], "requirements": ["y"]})):
+            fixed, paths = self.decode(args)
+            self.assertEqual(fixed, expected, args)
+            self.assertEqual(paths, ["$.steps"], args)
+        # Anything but a separator after the list is not a complete value: left alone.
+        fixed, paths = self.decode({"steps": '[{"id": "a"}] trailing words'})
+        self.assertEqual(paths, [])
 
     def test_same_value_already_present_is_not_a_conflict(self):
         fixed, paths = self.decode({"steps": '[{"id": "a"}], "requirements": ["x"]', "requirements": ["x"]})

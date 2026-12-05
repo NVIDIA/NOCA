@@ -195,6 +195,22 @@ def _recover_leaked_fields(value: dict, objects: list[dict], defs, path, repaire
     return value
 
 
+def _leading_json(text: str):
+    """The JSON object or list a string starts with, when only a separator and leftovers follow.
+
+    Observed (Nemotron): "steps": '[...],' or '[...], "requirements": [...]' -- the model closed
+    the list, then kept writing the enclosing object's separator or later fields inside the same
+    string. The leading value is complete; what follows a comma is dropped (later fields the
+    object already has are recovered separately when they do not conflict).
+    """
+    try:
+        parsed, end = json.JSONDecoder().raw_decode(text.strip())
+    except ValueError:
+        return None
+    rest = text.strip()[end:].lstrip()
+    return parsed if isinstance(parsed, (dict, list)) and (not rest or rest.startswith(",")) else None
+
+
 def _decode(value, schema, defs, path, repaired):
     options = _options(schema, defs)
     if not options:
@@ -203,7 +219,7 @@ def _decode(value, schema, defs, path, repaired):
         try:
             parsed = json.loads(value)
         except ValueError:
-            parsed = None
+            parsed = _leading_json(value)
         if isinstance(parsed, (dict, list)):
             repaired.append(path)
             value = parsed
