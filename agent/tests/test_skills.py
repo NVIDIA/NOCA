@@ -387,3 +387,29 @@ class AppSkillTests(unittest.TestCase):
             (path / "SKILL.md").write_text("---\nname: x\ndescription: d\napps: [1]\n---\nBody\n")
             with self.assertRaises(SkillError):
                 parse_skill(path / "SKILL.md")
+
+
+class FallbackSkillTests(unittest.TestCase):
+    def library(self, root):
+        for name, extra in (("chrome", "apps: [Chrome]\n"),
+                            ("ubuntu-desktop", "apps: [terminal, GNOME]\nfallback: true\n")):
+            (root / name).mkdir()
+            (root / name / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: d\nprofiles: [computer_use]\n{extra}---\nBody\n")
+        return root
+
+    def test_a_fallback_skill_yields_to_application_skills(self):
+        from nemocua_agent.skill_library import with_app_skills
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.library(Path(temp))
+            # Alone, a step that names the terminal gets the fallback skill.
+            self.assertEqual(with_app_skills([], "List the files in the terminal", "computer_use", root),
+                             ["ubuntu-desktop"])
+            # With an application skill, a mention does not attach it...
+            self.assertEqual(with_app_skills([], "In Chrome, then check in a terminal", "computer_use", root),
+                             ["chrome"])
+            # ...and an assigned fallback is dropped unless the step names its apps.
+            self.assertEqual(with_app_skills(["chrome", "ubuntu-desktop"], "Change a Chrome setting",
+                                             "computer_use", root), ["chrome"])
+            self.assertEqual(with_app_skills(["chrome", "ubuntu-desktop"], "Chrome setting via GNOME",
+                                             "computer_use", root), ["chrome", "ubuntu-desktop"])

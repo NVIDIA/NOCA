@@ -1,13 +1,15 @@
 ---
 name: ubuntu-desktop
 description: >-
-  Working on the Ubuntu GNOME desktop and in its terminal: which directory "here" means, running
-  commands in the open terminal safely, working with files and folders, and finding, changing and
-  checking GNOME settings. Use for any step that works with files from a terminal or changes
-  system settings.
+  Working on the Ubuntu GNOME desktop itself and in its terminal: which directory "here" means,
+  running commands in the open terminal safely, working with files and folders, and finding,
+  changing and checking the operating system's own (GNOME) settings. Use for steps that work with
+  files from a terminal or change operating-system settings. Not for an application's own
+  settings or content (a browser, editor or office application has its own skill).
 kind: execution
 profiles: [computer_use, terminal_use]
 apps: [terminal, GNOME, Ubuntu, file manager]
+fallback: true
 ---
 ## Terminal and files
 - "Here" or "the current directory" is the one open on screen: the prompt path of the terminal

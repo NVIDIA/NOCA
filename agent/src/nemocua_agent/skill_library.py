@@ -13,6 +13,7 @@ instructions (the Agent Skills format that pydantic-ai-harness also reads).
                               # execution: how to do something within a step
     profiles: [terminal_use]  # executor profiles that see it
     apps: [ffmpeg]            # optional: names that, in a step's description, attach the skill
+    fallback: false           # optional: a general skill that yields to application skills
     ---
     Instructions. An optional "## Verification" section says how to check the result;
     a planning skill's optional "## Planning" section is shown to the planner.
@@ -57,6 +58,7 @@ class Skill:
     profiles: tuple[str, ...]
     body: str
     apps: tuple[str, ...] = ()
+    fallback: bool = False
 
     def section(self, title: str) -> str:
         """The body's "## <title>" section, up to the next level-2 heading."""
@@ -109,8 +111,11 @@ def parse_skill(path: Path) -> Skill:
         apps = [apps]
     if not isinstance(apps, list) or any(not isinstance(a, str) or not a.strip() for a in apps):
         raise SkillError(f"{path}: apps must be a list of names")
+    fallback = meta.get("fallback", False)
+    if not isinstance(fallback, bool):
+        raise SkillError(f"{path}: fallback must be true or false")
     return Skill(name, description, kind, tuple(dict.fromkeys(profiles)), match.group(2).strip(),
-                 tuple(a.strip() for a in apps))
+                 tuple(a.strip() for a in apps), fallback)
 
 
 def load_library(directory: Path | None = None) -> dict[str, Skill]:
@@ -190,15 +195,28 @@ def verification_checks(names, directory: Path | None = None) -> dict[str, str]:
 
 def with_app_skills(names, text: str, profile: str, directory: Path | None = None) -> list[str]:
     """The assigned skills plus any whose `apps` names appear in `text` (whole words, any case),
-    that serve `profile`, up to MAX_ASSIGNED in all. Assigned skills keep their order and come first."""
+    that serve `profile`, up to MAX_ASSIGNED in all. Assigned skills keep their order and come first.
+
+    A fallback skill (general desktop know-how) yields to application skills: it is attached by name
+    only when no application skill applies, and an assigned one is dropped when an application skill
+    applies and `text` does not name the fallback's own apps."""
     library = load_library(directory)
-    result = [name for name in names if name in library]
     lowered = text.lower()
+    named = lambda skill: any(re.search(rf"(?<![\w-]){re.escape(app.lower())}(?![\w-])", lowered)
+                              for app in skill.apps)
+    result = [name for name in names if name in library]
     for skill in library.values():
         if len(result) >= MAX_ASSIGNED:
             break
-        if skill.name in result or profile not in skill.profiles:
+        if skill.name in result or profile not in skill.profiles or skill.fallback:
             continue
-        if any(re.search(rf"(?<![\w-]){re.escape(app.lower())}(?![\w-])", lowered) for app in skill.apps):
+        if named(skill):
+            result.append(skill.name)
+    if any(not library[name].fallback for name in result):
+        return [name for name in result if not library[name].fallback or named(library[name])]
+    for skill in library.values():
+        if len(result) >= MAX_ASSIGNED:
+            break
+        if skill.fallback and skill.name not in result and profile in skill.profiles and named(skill):
             result.append(skill.name)
     return result
