@@ -191,6 +191,8 @@ class Limits(SettingsModel):
     request_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)
     # Consecutive corrections per executor tool before the step fails.
     tool_retries: int = Field(default=3, ge=0, le=20)
+    # Corrections of malformed planner output before planning fails (invalid_plan).
+    planner_output_retries: int = Field(default=2, ge=0, le=20)
     # Transient provider failures retried within one prediction; 0 disables.
     model_retries: int = Field(default=4, ge=0, le=20)
     model_retry_seconds: float = Field(default=120, gt=0, allow_inf_nan=False)

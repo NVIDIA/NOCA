@@ -116,7 +116,8 @@ LOW_BUDGET_NOTICE = (
 class Orchestrator:
     def __init__(self, settings: Settings, store: Store, clients: ServiceClients, *,
                  approval_required, planner_model=None, executor_model=None, approve_tools=False, before_prediction=None, execution_context: str = "",
-                 unattended: bool = False, action_budget=None, open_application: str = ""):
+                 unattended: bool = False, action_budget=None, open_application: str = "",
+                 answerable_questions: tuple[str, ...] | None = None):
         if not callable(approval_required):
             raise ValueError("An explicit approval policy is required")
         self.settings, self.store, self.clients = settings, store, clients
@@ -130,6 +131,10 @@ class Orchestrator:
         # with skills.auto_attach, a step whose description names no application gets that
         # application's skill.
         self.open_application = open_application
+        # In an unattended run nobody answers questions. When set, a planner or assessor question
+        # that does not start with one of these prefixes is declined and replanned instead of
+        # ending the task (at most MAX_UNATTENDED_RECOVERIES times). None keeps asking.
+        self.answerable_questions = answerable_questions
         # No human answers recovery questions; uncertain outcomes are verified by replanning.
         self.unattended = unattended
         # Host-imposed action limit beyond this agent's own, as `() -> (used, limit)`.
@@ -413,6 +418,22 @@ class Orchestrator:
                        consumed_responses=consumed, superseded_requests=superseded)
             await self._drive(state["query"], state["mode"])
         return self.store.read_task(task_id)
+
+    def _decline_question(self, question: str) -> bool:
+        """Replan instead of asking when an unattended run has nobody to answer the question."""
+        if (not self.unattended or self.answerable_questions is None
+                or self.unattended_recoveries >= MAX_UNATTENDED_RECOVERIES
+                or question.strip().upper().startswith(tuple(p.upper() for p in self.answerable_questions))):
+            return False
+        self.unattended_recoveries += 1
+        self.replan_reason = (
+            "Nobody is available to answer questions in this unattended run, so this question was not "
+            f"asked: {question!r}. Decide from the request and the observed desktop state: look for the "
+            "missing information on screen and in the files the request points to, choose the most "
+            "plausible interpretation, state it in the conclusion, and continue the work.")
+        self.needs_plan = True
+        self._save("planning", "unattended_question_declined")
+        return True
 
     async def _recover_unattended(self, reason, affected):
         """Nobody can answer a recovery question in an unattended run. Record the
@@ -826,6 +847,8 @@ class Orchestrator:
                         return
                     continue
                 if isinstance(proposal.output, Clarification):
+                    if self._decline_question(proposal.output.question):
+                        continue
                     await self._ask(proposal.output.question)
                     return
                 replacement = proposal.output
@@ -932,6 +955,8 @@ class Orchestrator:
                     return
                 continue
             if isinstance(assessment.output, Clarification):
+                if self._decline_question(assessment.output.question):
+                    continue
                 await self._ask(assessment.output.question)
                 return
             active_results = {s.id: self.results[s.id] for s in self.plan.steps}

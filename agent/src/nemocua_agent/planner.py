@@ -466,7 +466,7 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
             # budget only covers calls to tools that do not exist here (a model replying with
             # tool_choice=auto named executor tools such as "terminal_use"): the model is told the
             # available names and corrects itself, as for invalid output, instead of failing the plan.
-            retries={"output": 2, "tools": 2},
+            retries={"output": settings.limits.planner_output_retries, "tools": 2},
             capabilities=[hooks],
         )
         if review is not None:

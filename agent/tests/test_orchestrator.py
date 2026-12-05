@@ -896,6 +896,37 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.executed, [])
         self.assertEqual(result["used_requests"], 1)
 
+    async def test_unattended_run_replans_instead_of_asking_unanswerable_questions(self):
+        plan_normally, asked = self.planning, []
+
+        async def question_first(messages, info):
+            if not asked:
+                asked.append(True)
+                return ModelResponse(parts=[ToolCallPart("clarify", {"question": "Which release should be installed?"})])
+            return await plan_normally(messages, info)
+        self.planning = question_first
+        runner = Orchestrator(self.settings, self.store, self.clients,
+                              approval_required=lambda tool, args: False,
+                              planner_model=FunctionModel(self.planning),
+                              executor_model=FunctionModel(self.executing),
+                              unattended=True, answerable_questions=("INFEASIBLE:",))
+        result = await asyncio.wait_for(runner.run("t", "Build and verify", "sequential"), timeout=10)
+        self.assertEqual(result["status"], "succeeded", result["final"])
+        self.assertTrue(self.executed)
+
+    async def test_unattended_run_still_asks_answerable_questions(self):
+        async def infeasible(messages, info):
+            return ModelResponse(parts=[ToolCallPart("clarify", {"question": "INFEASIBLE: no such setting"})])
+        self.planning = infeasible
+        runner = Orchestrator(self.settings, self.store, self.clients,
+                              approval_required=lambda tool, args: False,
+                              planner_model=FunctionModel(self.planning),
+                              executor_model=FunctionModel(self.executing),
+                              unattended=True, answerable_questions=("INFEASIBLE:",))
+        result = await asyncio.wait_for(runner.run("t", "Build and verify", "sequential"), timeout=10)
+        self.assertEqual(result["status"], "awaiting_input")
+        self.assertEqual(self.executed, [])
+
     async def test_parallel_human_boundary_accounts_for_every_launched_step(self):
         self.human = {"a"}
         self.plans = [{"steps": [step("a"), step("b", profile="browser_use"), step("later", ["a", "b"])]}]
