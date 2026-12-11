@@ -199,6 +199,25 @@ class ConfigurationTests(unittest.TestCase):
         self.assertIsNone(settings.models["default"].api_key)
         self.assertEqual(settings.model_for("vision").model, "local-model")
 
+    def test_assessor_uses_planner_model_unless_configured(self):
+        base = {
+            "NEMOCUA_AGENT_STATE_DIR": str(self.root / "state"),
+            "NEMOCUA_AGENT_MODELS__DEFAULT__MODEL": "local-model",
+            "NEMOCUA_AGENT_MODELS__DEFAULT__BASE_URL": "http://localhost:9000/v1",
+            "NEMOCUA_AGENT_MODELS__PLANNER__MODEL": "planner-model",
+            "NEMOCUA_AGENT_MODELS__PLANNER__BASE_URL": "http://localhost:9000/v1",
+        }
+        self.assertEqual(load_settings(environ=base).model_for("assessor").model, "planner-model")
+        settings = load_settings(environ={
+            **base,
+            "NEMOCUA_AGENT_MODELS__ASSESSOR__MODEL": "judge-model",
+            "NEMOCUA_AGENT_MODELS__ASSESSOR__BASE_URL": "https://judge.example/v1",
+            "NEMOCUA_AGENT_MODELS__ASSESSOR__REASONING_EFFORT": "max",
+        })
+        self.assertEqual(settings.model_for("assessor").model, "judge-model")
+        self.assertEqual(settings.model_for("assessor").reasoning_effort, "max")
+        self.assertEqual(settings.model_for("planner").model, "planner-model")
+
     def test_execution_checks_storage_without_writing(self):
         settings = load_settings(self.config, state_dir=self.config / "child", environ={})
         with self.assertRaisesRegex(ConfigurationError, "writable"):

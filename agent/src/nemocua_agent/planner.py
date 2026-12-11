@@ -417,7 +417,7 @@ condition; and nothing that should have stayed as it was was changed. A requirem
 that fails any of these checks is unmet; cite the observation that shows it.
 You cannot execute tools or declare the task successful. Ask a concrete question
 only when an answer is needed to resolve ambiguity.""",
-        context=context, on_request=on_request, audit=audit, images=images,
+        context=context, on_request=on_request, audit=audit, images=images, role="assessor",
     )
 
 
@@ -448,7 +448,7 @@ TRUNCATION_RETRY_EFFORTS = {"max": ("xhigh", "high"), "xhigh": ("high",)}
 
 
 async def _propose(query, *, settings, request_budget, model, output_types, instructions, context, review=None,
-                   on_request=None, audit=None, images=()):
+                   on_request=None, audit=None, images=(), role="planner"):
     if not query.strip() or (request_budget is not None and (type(request_budget) is not int or request_budget < 0)):
         raise ValueError("A nonblank query and nonnegative integer budget or None are required")
     limit = min((n for n in (request_budget, settings.limits.max_model_requests) if n is not None), default=None)
@@ -491,7 +491,7 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
             if hooks.rejection or not output_truncated(exc):
                 raise
         try:
-            configured = settings.model_for("planner").reasoning_effort
+            configured = settings.model_for(role).reasoning_effort
         except ConfigurationError:  # An injected model needs no configured planner role.
             configured = None
         efforts = TRUNCATION_RETRY_EFFORTS.get(configured or "", (None,))
@@ -516,7 +516,7 @@ async def _propose(query, *, settings, request_budget, model, output_types, inst
         if model is not None:
             return await run_recovering_truncation(model)
         async with configured_model(
-            settings.model_for("planner"), settings.limits.request_timeout_seconds
+            settings.model_for(role), settings.limits.request_timeout_seconds
         ) as selected:
             return await run_recovering_truncation(selected)
     except UsageLimitExceeded:

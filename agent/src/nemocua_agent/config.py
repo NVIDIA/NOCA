@@ -17,7 +17,9 @@ from pydantic import field_validator, model_validator
 
 
 PREFIX = "NEMOCUA_AGENT_"
-ROLES = ("default", "planner", "computer_use", "browser_use", "terminal_use", "vision")
+# "assessor" judges whether the finished work meets the request. It is optional: without
+# models.assessor it uses the planner's model, as before.
+ROLES = ("default", "planner", "assessor", "computer_use", "browser_use", "terminal_use", "vision")
 
 
 class ConfigurationError(ValueError):
@@ -345,7 +347,7 @@ class MCPSettings(SettingsModel):
 
 
 class Settings(SettingsModel):
-    models: dict[Literal["default", "planner", "computer_use", "browser_use", "terminal_use", "vision"], ModelSettings] = Field(default_factory=dict)
+    models: dict[Literal["default", "planner", "assessor", "computer_use", "browser_use", "terminal_use", "vision"], ModelSettings] = Field(default_factory=dict)
     services: ServiceSettings = Field(default_factory=ServiceSettings)
     parser: ParserSettings = Field(default_factory=ParserSettings)
     limits: Limits = Field(default_factory=Limits)
@@ -369,6 +371,8 @@ class Settings(SettingsModel):
             raise ConfigurationError("Unknown model role")
         if role in self.models:
             return self.models[role]
+        if role == "assessor":
+            return self.model_for("planner")
         if "default" in self.models:
             return self.models["default"]
         raise ConfigurationError(f"Missing models.{role} or models.default")
