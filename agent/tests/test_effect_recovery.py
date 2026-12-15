@@ -258,6 +258,31 @@ class EffectAwareExecutorTests(unittest.IsolatedAsyncioTestCase):
         kept = [e["usage"] for e in events if e["event"] == "model_response"]
         self.assertEqual([(u.input_tokens, u.output_tokens) for u in kept], [(300, 25)])
 
+    async def test_filtered_usage_survives_rejected_retry(self):
+        def model(messages, info):
+            return ModelResponse(parts=[], finish_reason="content_filter",
+                                 usage=RequestUsage(input_tokens=100, output_tokens=10))
+
+        result = await self.run_step(model, request_budget=1)
+        self.assertEqual(result.error, "model_request_budget_exhausted")
+        self.assertEqual(result.model_requests, 1)
+        self.assertEqual((result.usage.input_tokens, result.usage.output_tokens), (100, 10))
+
+    async def test_filtered_usage_survives_terminal_provider_error(self):
+        calls = []
+
+        def model(messages, info):
+            calls.append(1)
+            if len(calls) == 3:
+                raise ModelHTTPError(400, "test", "private body")
+            return ModelResponse(parts=[], finish_reason="content_filter",
+                                 usage=RequestUsage(input_tokens=100, output_tokens=10))
+
+        result = await self.run_step(model)
+        self.assertEqual(result.error, "model_http_400")
+        self.assertEqual(result.model_requests, 3)
+        self.assertEqual((result.usage.input_tokens, result.usage.output_tokens), (200, 20))
+
     async def test_filtered_and_error_retries_share_one_bound(self):
         self.settings = self.settings.model_copy(
             update={"limits": self.settings.limits.model_copy(update={"model_retries": 2})})

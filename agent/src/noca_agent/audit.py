@@ -145,7 +145,8 @@ class AuditHooks(Hooks):
         # SDK 2.54 wraps the whole lifecycle and permits only one handler call.
         # Retry only the provider request, preserving one prediction/substep.
         if self.retry_policy is not None:
-            request_context = replace(request_context, model=_RetryModel(request_context.model, self))
+            model = _RetryModel(request_context.model, self, ctx.usage)
+            request_context = replace(request_context, model=model)
         return await handler(request_context)
 
     def emit(self, event, **data):
@@ -198,14 +199,24 @@ class AuditHooks(Hooks):
 class _RetryModel(WrapperModel):
     """Bound provider retries without repeating lifecycle hooks or tool effects."""
 
-    def __init__(self, wrapped, hooks):
+    def __init__(self, wrapped, hooks, run_usage):
         super().__init__(wrapped)
         self.hooks = hooks
+        self.run_usage = run_usage
 
     async def request(self, messages, model_settings, model_request_parameters):
+        discarded = RequestUsage()
+        try:
+            return await self._request_with_retries(messages, model_settings, model_request_parameters, discarded)
+        except (Exception, asyncio.CancelledError):
+            # The SDK only charges a returned response. On failure, no response carries these tokens.
+            if discarded.has_values():
+                self.run_usage.incr(discarded)
+            raise
+
+    async def _request_with_retries(self, messages, model_settings, model_request_parameters, discarded):
         # One retry count for every reason, so `retries` bounds all attempts of this request.
         started, retry, filtered = time.monotonic(), 0, 0
-        discarded = RequestUsage()  # Usage of filtered responses that are requested again.
         while True:
             try:
                 response = await self.wrapped.request(messages, model_settings, model_request_parameters)
@@ -223,7 +234,7 @@ class _RetryModel(WrapperModel):
             if (response.finish_reason == "content_filter"
                     and self.hooks.retry_policy.retry_filtered(retry + 1, filtered + 1, time.monotonic() - started)):
                 retry, filtered = retry + 1, filtered + 1
-                discarded = discarded + response.usage
+                discarded.incr(response.usage)
                 self.hooks.emit("model_retry", attempt=retry + 1, error="content_filter", status=None,
                                 delay_seconds=0, usage=response.usage)
                 self.hooks.reserve_retry()
