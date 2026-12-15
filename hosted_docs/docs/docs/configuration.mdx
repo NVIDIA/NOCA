@@ -113,6 +113,8 @@ Supported roles are `default`, `planner`, `computer_use`, `browser_use`, `termin
 | `temperature` | Optional value from 0 to 2 |
 | `reasoning_effort` | Optional nonblank provider-compatible value |
 
+The agent stops a chat stream if the decoded response exceeds 50 MiB, including event framing. Keep the same streaming setting when resuming a chat task. Before downgrading to an agent that predates streaming, finish active streaming tasks or retain a compatible agent and the original configuration for recovery. Older agents reject the `stream` key, and removing it cannot restore a streaming chat checkpoint.
+
 Packaged model entries use the host router at `http://host.openshell.internal:8090/v1` and the placeholder key `dummy`. Upstream credentials remain with the host router.
 
 ### Execution limits

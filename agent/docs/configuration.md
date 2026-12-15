@@ -137,7 +137,14 @@ do not configure. It can be left out if every role has an entry.
   it is never sent to the provider.
 - Set `stream = true` on a model entry if your gateway times out while waiting for
   long chat responses. The agent assembles the complete response before processing
-  it. This setting defaults to `false` and has no effect with `api = "responses"`.
+  it. The agent stops a chat stream if the decoded response exceeds 50 MiB,
+  including event framing. This setting defaults to `false` and has no effect
+  with `api = "responses"`.
+- **Resuming and downgrading.** Keep the same streaming setting when resuming a
+  chat task. Before downgrading to an agent that predates streaming, finish active
+  streaming tasks or keep a compatible agent and their original configuration
+  available for recovery. Older agents reject the `stream` key. Removing it lets
+  them read the configuration but cannot restore a streaming chat checkpoint.
 - Authentication is optional for endpoints that accept anonymous requests.
 - **Tool schema compatibility.** By default tool schemas are sent in the model SDK's
   native form. If an endpoint cannot handle tagged unions, set
