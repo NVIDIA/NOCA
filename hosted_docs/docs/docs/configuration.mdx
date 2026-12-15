@@ -105,6 +105,7 @@ Supported roles are `default`, `planner`, `computer_use`, `browser_use`, `termin
 | --- | --- |
 | `model`, `base_url` | Required model/alias and HTTP(S) API base |
 | `api` | `chat` (default) or `responses` |
+| `stream` | Defaults to `false`. Set to `true` to receive chat responses in chunks and assemble them before processing. Ignored for `responses`. |
 | `profile_model` | Optional model profile used for capability/schema handling |
 | `schema_compatibility` | `native` (default) or `tagged_unions` |
 | `api_key`, `ca_file` | Optional authentication and CA trust for this connection |
@@ -125,7 +126,7 @@ These are `[limits]` TOML settings, not `task start` flags.
 | `concurrency` | 4 | Positive executor concurrency; does not permit multiple active tasks in one sandbox |
 | `request_timeout_seconds` | 180 in the packaged image; 60 in schema defaults | Positive per-request timeout |
 | `tool_retries` | 3 | 0–20 consecutive correction attempts per executor tool |
-| `model_retries` | 4 | 0–20 transient-failure retries within one prediction |
+| `model_retries` | 4 | 0–20 retries shared by provider errors and filtered responses within one prediction |
 | `model_retry_seconds` | 120 | Positive model retry time budget |
 | `context_compaction_tokens` | Unset | Optional positive token threshold |
 | `context_compaction_fraction` | Unset | Optional fraction strictly between 0 and 1 |

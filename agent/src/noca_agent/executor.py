@@ -868,8 +868,7 @@ async def execute_step(
                         if audit else None, hooks.reserve_vision, retry, hooks.pause)],
                 ).run("Write a concise continuation summary of the preceding execution.",
                       message_history=as_plain_conversation(deepcopy(prefix)), usage=summary_usage,
-                      # Summaries never think: reasoning would spend the output budget that the
-                      # handoff needs, and a cut-off summary disables compaction for the step.
+                      # Omit the configured reasoning effort to leave output tokens for the handoff.
                       model_settings={"openai_reasoning_effort": None,
                                       **({"max_tokens": model_settings.max_output_tokens}
                                          if model_settings.max_output_tokens is not None else {})},

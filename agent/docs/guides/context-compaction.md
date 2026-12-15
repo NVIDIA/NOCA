@@ -8,7 +8,7 @@ gets slower and more expensive on the way there.
 **Context compaction** keeps long runs going. When the executor's history grows
 past a threshold you choose, the agent asks the model to summarize the older part
 into a short handoff, then continues with the original task, that handoff and the most
-recent exchanges. The full originals are saved, so nothing is lost.
+recent exchanges. Each successful handoff links to an archive of the original messages.
 
 Compaction is **off by default**. Turn it on if your tasks run long enough to
 approach the model's context window.
@@ -24,10 +24,12 @@ task → normal turns accumulate → history reaches the threshold
 - History is untouched until the threshold is reached. There is no age-based
   trimming. Compaction also starts if attached screenshots exceed about 20 MB, to stay
   under provider request-size limits.
-- Compaction only cuts at complete exchanges (a tool call together with its result).
-  If a tool call is still pending, compaction waits.
-- The original task and the latest exchanges always stay word for word.
-- Before older history is replaced, it is archived in the task's artifact directory.
+- Summaries only replace complete exchanges (a tool call together with its result).
+  If a tool call is still pending, the summary waits.
+- The original task text and latest exchange stay intact.
+- The agent archives the history in the task's artifact directory before replacing
+  older exchanges with a summary. It omits the configured reasoning effort on summary
+  calls to leave room for the handoff.
 - Compaction affects only the **executor's** history. The planner and the completion
   assessor are not compacted.
 
@@ -122,11 +124,15 @@ refused rather than continuing with missing history.
 - **Nothing safe to reduce.** If compaction cannot safely shrink the history, the
   agent records a `context_compaction_skipped` event and carries on unchanged. The
   event's reason says why, and the same event reports the failures below.
-- **Failed or unhelpful summary.** If the summary is rejected (for example, it was cut
-  off by the output limit) or the compacted history would not be smaller, compaction is
-  disabled for that executor run and that attempt's archive is deleted. If the archive
-  cannot be written, compaction is disabled as well. None of these fail the step or
-  trigger replanning.
+- **Failed or unhelpful summary.** If a summary fails or does not shrink the history,
+  the agent deletes that attempt's archive. Three consecutive failures stop summary
+  attempts for the rest of the step. A successful summary resets the count.
+- **Screenshot fallback.** If a summary fails or summaries have stopped, the agent
+  can replace older screenshots with text placeholders while preserving the latest
+  exchange. It can also do this if images exceed the size limit and there is no
+  safe cut. This records `context_images_pruned` and creates no handoff archive.
+- **Archive write failure.** Compaction stops for the rest of the step and the
+  executor continues with its existing history.
 - **Cancellation and request limits** still apply as usual.
 - **Budget.** Summary calls count toward `max_model_requests` when you set one. They
   do not count as executor substeps. See [Budgets and audit](budgets-and-audit.md).

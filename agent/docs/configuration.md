@@ -82,6 +82,7 @@ state_dir = "./agent-state"
 model = "your-model-or-router-alias"
 base_url = "https://your-model-endpoint.example/v1"
 # api = "responses"          # default is "chat"
+# stream = true              # optional for the chat API, off by default
 # max_output_tokens = 8192
 # context_window = 200000
 # temperature = 0.2
@@ -134,6 +135,9 @@ do not configure. It can be left out if every role has an entry.
   both token limits, `context_window` must be larger than `max_output_tokens`.
   `context_window` is local information used by [context compaction](guides/context-compaction.md);
   it is never sent to the provider.
+- Set `stream = true` on a model entry if your gateway times out while waiting for
+  long chat responses. The agent assembles the complete response before processing
+  it. This setting defaults to `false` and has no effect with `api = "responses"`.
 - Authentication is optional for endpoints that accept anonymous requests.
 - **Tool schema compatibility.** By default tool schemas are sent in the model SDK's
   native form. If an endpoint cannot handle tagged unions, set

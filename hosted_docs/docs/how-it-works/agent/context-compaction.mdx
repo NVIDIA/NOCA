@@ -5,7 +5,7 @@ description: How the agent keeps long tasks inside the model's context window.
 
 Long tasks produce long histories: every observation, tool call, and result the executor has seen so far is sent back to the model on each turn. Left alone, that history eventually exceeds the model's context window, and every request gets slower and more expensive on the way there.
 
-**Context compaction** keeps long runs going. When the executor's history grows past a threshold you choose, the agent asks the model to summarize the older part into a short handoff, then continues with the original task, that handoff, and the most recent exchanges. The full originals are saved, so nothing is lost. Compaction is **off by default**. Turn it on if your tasks run long enough to approach the model's context window.
+**Context compaction** keeps long runs going. When the executor's history grows past a threshold you choose, the agent asks the model to summarize the older part into a short handoff, then continues with the original task, that handoff, and the most recent exchanges. Each successful handoff links to an archive of the original messages. Compaction is **off by default**. Turn it on if your tasks run long enough to approach the model's context window.
 
 ## How it works
 
@@ -16,9 +16,9 @@ task -> normal turns accumulate -> history reaches the threshold
 ```
 
 - History is untouched until the threshold is reached. There is no age-based trimming. Compaction also starts if attached screenshots exceed about 20 MB, to stay under provider request-size limits.
-- Compaction only cuts at complete exchanges (a tool call together with its result). If a tool call is still pending, compaction waits.
-- The original task and the latest exchanges always stay word for word.
-- Before older history is replaced, it is archived in the task's artifact directory.
+- Summaries only replace complete exchanges (a tool call together with its result). If a tool call is still pending, the summary waits.
+- The original task text and latest exchange stay intact.
+- The agent archives the history before replacing older exchanges with a summary. Summary requests omit the configured reasoning effort to leave room for the handoff.
 - Compaction affects only the **executor's** history. The planner and the completion assessor are not compacted.
 
 The handoff has five sections: objective and constraints, verified progress with the observation IDs that support it, working state, unresolved details such as exact values and conflicting evidence, and remaining work including approaches that failed. The model is told to describe the older history only and to keep uncertainty marked. If later exchanges show something different, the later exchanges win. A summary is selective, which is why the archives exist.
@@ -55,7 +55,9 @@ The handoff is short, so the executor can read the archives with the `recall_con
 
 - **Resume.** Pausing and resuming works across compactions. History always carries exactly one handoff.
 - **Nothing safe to reduce.** If compaction cannot safely shrink the history, the agent records a `context_compaction_skipped` event and carries on unchanged.
-- **Failed or unhelpful summary.** If the summary is rejected or the compacted history would not be smaller, compaction is disabled for that executor run and that attempt's archive is deleted. None of these fail the step or trigger replanning.
+- **Failed or unhelpful summary.** If a summary fails or does not shrink the history, the agent deletes that attempt's archive. Three consecutive failures stop summary attempts for the rest of the step. A successful summary resets the count.
+- **Screenshot fallback.** When summaries fail or stop, the agent can replace older screenshots with text placeholders while preserving the latest exchange. It can also do this if images exceed the size limit and there is no safe cut. This records `context_images_pruned` and creates no handoff archive.
+- **Archive write failure.** Compaction stops for the rest of the step. The executor continues with its existing history.
 - **Budget.** Summary calls count toward `max_model_requests` when you set one. They do not count as executor substeps.
 - **Safety.** A summary cannot approve tools or change task state.
 

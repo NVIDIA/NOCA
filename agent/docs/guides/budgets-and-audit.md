@@ -76,20 +76,31 @@ planner, assessor, executor, vision and compaction calls. Retried failures are:
 
 - HTTP 408, 409, 425, 429, 500, 502, 503, 504 and 529
 - connection errors and timeouts
+- HTTP 401 during the first two retry attempts, with a delay of at least 15 seconds
+- responses with `finish_reason = "content_filter"`, up to two immediate retries
 
-Other errors, content filtering and rejected output are not retried.
+All of these share one retry limit and time window per logical request.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `model_retries` | 4 | Retries after the first attempt. `0` disables retries. |
 | `model_retry_seconds` | 120 | A retry may start only within this many seconds of the first attempt. |
 
-Backoff is exponential with jitter, honors a numeric `Retry-After` header within that
-window, and stops when the task is cancelled. Every retry reserves a request like the
-first attempt, so `max_model_requests` still applies, and it is recorded as a
-`model_error` event followed by a `model_retry` event (with the attempt, error type,
-status and delay). The provider SDK's own retries are turned off so that every
-attempt is accounted for.
+For errors, backoff is exponential with jitter, honors a numeric `Retry-After`
+header within that window, and stops when the task is cancelled. Each retry needs
+a request from the task budget. The provider SDK's own retries are off.
+
+Errors produce a `model_error` event before `model_retry`. For a filtered response,
+`model_retry` records the discarded response's usage. Step totals already include
+those tokens, even if the next attempt fails or the request budget runs out.
+
+### Output token limits
+
+If the output limit cuts off a tool call or leaves the executor without an answer,
+the executor can continue the same step up to twice. It drops the incomplete
+exchange and asks for a shorter response. A truncated plan gets a brevity reminder.
+For `max` or `xhigh` reasoning effort the planner also tries lower effort levels.
+These recovery calls are separate from provider retries and use the task's request budget.
 
 ### Tools
 

@@ -19,9 +19,15 @@ Each concurrent executor in `parallel` mode has its own `max_substeps` allowance
 
 ### Model providers
 
-Transient provider failures are retried within the same logical request, for planner, assessor, executor, vision, and compaction calls. Retried failures are HTTP 408, 409, 425, 429, 500, 502, 503, 504, and 529, plus connection errors and timeouts. Other errors, content filtering, and rejected output are not retried.
+Transient provider failures are retried within the same logical request, for planner, assessor, executor, vision, and compaction calls. Retried failures are HTTP 408, 409, 425, 429, 500, 502, 503, 504, and 529, plus connection errors and timeouts. HTTP 401 is eligible for the first two retries with at least 15 seconds of backoff. A response with `finish_reason = "content_filter"` can trigger up to two immediate retries. All retry reasons share the same limit and time window.
 
-`model_retries` sets how many retries follow the first attempt, and `model_retry_seconds` is the window after the first attempt in which a retry may start. Backoff is exponential with jitter, honors a numeric `Retry-After` header within that window, and stops when the task is cancelled. Every retry reserves a request like the first attempt, so `max_model_requests` still applies, and it is recorded as a `model_error` event followed by a `model_retry` event (with the attempt, error type, status, and delay). The provider SDK's own retries are turned off so that every attempt is accounted for.
+`model_retries` sets how many retries follow the first attempt, and `model_retry_seconds` is the window after the first attempt in which a retry may start. For errors, backoff is exponential with jitter, honors a numeric `Retry-After` header within that window, and stops when the task is cancelled. Every retry reserves a request against `max_model_requests`. The provider SDK's own retries are off.
+
+Errors produce a `model_error` event before `model_retry`. For filtered responses, `model_retry` records the discarded response's usage. Step totals already include those tokens, even if the next attempt fails or the request budget runs out.
+
+### Output token limits
+
+If the output limit cuts off a tool call or leaves the executor without an answer, it can continue the step up to twice with a request for a shorter response. For truncated plans, the planner asks for brevity and tries lower effort levels when configured for `max` or `xhigh`. These calls use the task's request budget separately from provider retries.
 
 ### Tools
 
