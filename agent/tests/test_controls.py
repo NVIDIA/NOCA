@@ -471,6 +471,26 @@ class ControlTests(unittest.IsolatedAsyncioTestCase):
             await self.invoke(resume=True)
         self.assertEqual(self.actions, [])
 
+    async def test_responses_resume_ignores_unused_stream_setting(self):
+        model = self.settings.models["default"]
+        model.api = "responses"
+        self.planner_question = True
+        first = await self.invoke(approve=True)
+        self.answer(first, {"answer": "release A"})
+        model.stream = True
+        final = await self.invoke(resume=True, approve=True)
+        self.assertEqual(final["status"], "succeeded", final["final"])
+
+    async def test_streaming_chat_requires_same_mode_to_resume(self):
+        model = self.settings.models["default"]
+        model.stream = True
+        self.planner_question = True
+        await self.invoke()
+        model.stream = False
+        with self.assertRaisesRegex(StoreError, "configuration_changed"):
+            await self.invoke(resume=True)
+        self.assertEqual(self.actions, [])
+
     async def test_model_profile_change_rejects_resume(self):
         self.planner_question = True
         await self.invoke()

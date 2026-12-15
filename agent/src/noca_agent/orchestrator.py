@@ -171,8 +171,9 @@ class Orchestrator:
                 model.pop("schema_compatibility")
             if model.get("api") == "chat":
                 model.pop("api")
-            if model.get("stream") is False:
-                model.pop("stream")
+            # Only Chat uses the stream flag when selecting the transport.
+            if model.get("api") == "responses" or model.get("stream") is False:
+                model.pop("stream", None)
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
     async def run(self, task_id: str, query: str, mode: str) -> dict:
