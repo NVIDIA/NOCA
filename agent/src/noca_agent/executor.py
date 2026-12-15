@@ -301,6 +301,40 @@ def backend_model_profile(identity: str | None) -> dict:
     return profile
 
 
+# Match the router's buffered response limit before the SDK assembles SSE events.
+MAX_CHAT_STREAM_BYTES = 50 << 20
+
+
+class _BoundedChatStream(httpx2.AsyncByteStream):
+    def __init__(self, response: httpx2.Response):
+        self.response = response
+
+    async def __aiter__(self):
+        remaining = MAX_CHAT_STREAM_BYTES
+        async for chunk in self.response.aiter_bytes():
+            remaining -= len(chunk)
+            if remaining < 0:
+                raise UnexpectedModelBehavior("Chat stream exceeded the response size limit")
+            yield chunk
+
+    async def aclose(self):
+        await self.response.aclose()
+
+
+class _StreamingChatClient(httpx2.AsyncClient):
+    async def send(self, request, *, stream=False, **kwargs):
+        response = await super().send(request, stream=stream, **kwargs)
+        if not stream:
+            return response
+        # Count decoded bytes, including framing and keepalives. The outer response
+        # must not apply the original compression a second time.
+        headers = response.headers.copy()
+        headers.pop("content-encoding", None)
+        headers.pop("content-length", None)
+        return httpx2.Response(response.status_code, headers=headers, request=response.request,
+                               stream=_BoundedChatStream(response), extensions=response.extensions)
+
+
 class StreamingChatModel(OpenAIChatModel):
     """A chat model that streams each request and returns the assembled response.
 
@@ -319,7 +353,9 @@ class StreamingChatModel(OpenAIChatModel):
 @asynccontextmanager
 async def configured_model(settings: ModelSettings, timeout: float, *, transport=None):
     """Own and close the provider transport; SDK retries cannot hide budget usage."""
-    async with httpx2.AsyncClient(
+    stream_chat = settings.api == "chat" and settings.stream
+    client_type = _StreamingChatClient if stream_chat else httpx2.AsyncClient
+    async with client_type(
         verify=tls_context(settings.ca_file),
         timeout=timeout,
         transport=transport,
@@ -339,7 +375,7 @@ async def configured_model(settings: ModelSettings, timeout: float, *, transport
             model_settings["openai_reasoning_effort"] = settings.reasoning_effort
         if settings.temperature is not None:
             model_settings["temperature"] = settings.temperature
-        selected_type = StreamingChatModel if settings.stream else OpenAIChatModel
+        selected_type = StreamingChatModel if stream_chat else OpenAIChatModel
         if settings.api == "responses":
             selected_type = OpenAIResponsesModel
             # Continuation remains in the local checkpoint, not provider storage.

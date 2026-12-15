@@ -1180,6 +1180,61 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.usage.input_tokens, 6)
         self.assertEqual(len(self.requests), 1)
 
+    async def test_streaming_chat_stops_at_cumulative_byte_limit(self):
+        from unittest.mock import patch
+
+        class Body(httpx2.AsyncByteStream):
+            closed = False
+            sent = 0
+
+            async def __aiter__(self):
+                for _ in range(4):
+                    self.sent += 1
+                    yield b": keepalive\n\n"
+
+            async def aclose(self):
+                self.closed = True
+
+        body = Body()
+
+        def provider(request):
+            return httpx2.Response(200, stream=body, headers={"content-type": "text/event-stream"})
+
+        config = self.settings.model_for("terminal_use").model_copy(update={"stream": True})
+        with patch("noca_agent.executor.MAX_CHAT_STREAM_BYTES", 2 * len(b": keepalive\n\n")):
+            async with configured_model(config, 60, transport=httpx2.MockTransport(provider)) as model:
+                result = await execute_step(step_id="streamed", instructions="Verify output",
+                    profile="terminal_use", settings=self.settings, clients=self.clients,
+                    workspace=self.root, approval_required=lambda *args: False, model=model)
+        self.assertEqual(body.sent, 3)
+        self.assertTrue(body.closed)
+        self.assertEqual(result.error, "execution_error")
+        self.assertEqual(result.model_requests, 1)
+        self.assertEqual(self.requests, [])
+
+    async def test_stream_limit_counts_decoded_bytes(self):
+        import gzip
+        from unittest.mock import patch
+        from pydantic_ai.exceptions import UnexpectedModelBehavior
+        from noca_agent.executor import _StreamingChatClient
+
+        payload = b": keepalive\n\n" * 100
+
+        async def compressed():
+            yield gzip.compress(payload)
+
+        def provider(request):
+            return httpx2.Response(200, content=compressed(), headers={"content-encoding": "gzip"})
+
+        async with _StreamingChatClient(transport=httpx2.MockTransport(provider)) as client:
+            with patch("noca_agent.executor.MAX_CHAT_STREAM_BYTES", len(payload)):
+                async with client.stream("GET", "https://example.test") as response:
+                    self.assertEqual(await response.aread(), payload)
+            with patch("noca_agent.executor.MAX_CHAT_STREAM_BYTES", len(payload) - 1):
+                async with client.stream("GET", "https://example.test") as response:
+                    with self.assertRaisesRegex(UnexpectedModelBehavior, "size limit"):
+                        await response.aread()
+
     async def test_streaming_chat_model_assembles_streamed_tool_calls(self):
         seen = []
         def provider(request):
