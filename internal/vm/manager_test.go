@@ -1498,10 +1498,12 @@ func TestManagerAddBYOVMRefreshesServiceAuthWhenPortsAlreadyActive(t *testing.T)
 	if err != nil {
 		t.Fatalf("Add() error = %v", err)
 	}
-	assertActiveServicesAuthRefresh(t, store, packages, installer, statusChecker, record, progress)
+	assertActiveServicesAuthRefresh(t, packages, installer, statusChecker)
+	assertActiveServiceRegistration(t, store, record)
+	assertActiveServicesProgress(t, progress)
 }
 
-func assertActiveServicesAuthRefresh(t *testing.T, store *Store, packages *fakeServicePackages, installer *fakeServiceInstaller, statusChecker *fakeServiceStatusChecker, record Record, progress []string) {
+func assertActiveServicesAuthRefresh(t *testing.T, packages *fakeServicePackages, installer *fakeServiceInstaller, statusChecker *fakeServiceStatusChecker) {
 	t.Helper()
 	if packages.calls != 0 {
 		t.Fatalf("packages.calls = %d, want 0", packages.calls)
@@ -1530,6 +1532,10 @@ func assertActiveServicesAuthRefresh(t *testing.T, store *Store, packages *fakeS
 	if statusChecker.lastPlatform != "linux-x86_64" {
 		t.Fatalf("statusChecker.lastPlatform = %q, want linux-x86_64", statusChecker.lastPlatform)
 	}
+}
+
+func assertActiveServiceRegistration(t *testing.T, store *Store, record Record) {
+	t.Helper()
 	if record.NOCAServicesVersion != "" {
 		t.Fatalf("NOCAServicesVersion = %q, want empty because existing service version is unknown", record.NOCAServicesVersion)
 	}
@@ -1542,7 +1548,6 @@ func assertActiveServicesAuthRefresh(t *testing.T, store *Store, packages *fakeS
 	if _, err := store.Get("linux-host"); err != nil {
 		t.Fatalf("store.Get() error = %v", err)
 	}
-	assertActiveServicesProgress(t, progress)
 }
 
 func assertActiveServicesProgress(t *testing.T, progress []string) {

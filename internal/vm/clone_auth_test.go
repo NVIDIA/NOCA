@@ -31,23 +31,33 @@ func TestCreateFromExistingBaseReplacesServiceAuth(t *testing.T) {
 			m := NewManager(NewFileStore(filepath.Join(t.TempDir(), "vms.yaml")), mp, &fakeValidator{})
 			_, _, installer, status := configureCreateServiceDeployment(t, m, linuxARM64ServicePlatform)
 			status.active = tc.active
-			var previous string
-			for _, id := range []string{"first", "second"} {
-				m.IDGenerator = func() string { return id }
-				record, err := m.Create(t.Context(), CreateOptions{NOCAServicesVersion: tc.version})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if record.ServiceAuthToken == "" || record.ServiceAuthToken == previous || record.ServiceAuthToken != installer.lastServiceAuthToken {
-					t.Fatal("clone must register its own fresh service credential")
-				}
-				if tc.version == "" && !installer.refreshReplaced || tc.version != "" && !installer.installReplaced {
-					t.Fatal("cloning must replace inherited credentials")
-				}
-				previous = record.ServiceAuthToken
+			first := createCloneAndCheckAuth(t, m, installer, "first", tc.version)
+			second := createCloneAndCheckAuth(t, m, installer, "second", tc.version)
+			if first == second {
+				t.Fatal("sibling clones must have distinct service credentials")
 			}
 		})
 	}
+}
+
+func createCloneAndCheckAuth(t *testing.T, m *Manager, installer *fakeServiceInstaller, id, version string) string {
+	t.Helper()
+	m.IDGenerator = func() string { return id }
+	record, err := m.Create(t.Context(), CreateOptions{NOCAServicesVersion: version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.ServiceAuthToken == "" || record.ServiceAuthToken != installer.lastServiceAuthToken {
+		t.Fatal("clone must register the credential installed on the guest")
+	}
+	replaced := installer.refreshReplaced
+	if version != "" {
+		replaced = installer.installReplaced
+	}
+	if !replaced {
+		t.Fatal("cloning must replace inherited credentials")
+	}
+	return record.ServiceAuthToken
 }
 
 type failingAuthCleanup struct{ *fakeMultipass }
@@ -99,55 +109,69 @@ func TestCloneCredentialReplacement(t *testing.T) {
 		if err := i.replaceServiceAuth(t.Context(), nil, "/opt/noca/services/1", "new-clone-token", secure); err != nil {
 			t.Fatal(err)
 		}
-		for _, invalid := range []string{"", "one\ntwo", "one\rtwo", "one\x00two"} {
-			if err := i.replaceServiceAuth(t.Context(), nil, "/opt/noca/services/1", invalid, secure); err == nil {
-				t.Fatal("invalid credential accepted")
-			}
-		}
 		if writes != 1 {
 			t.Fatal("expected exactly one credential write")
 		}
 	}
 }
 
+func TestCloneCredentialRejectsInvalidTokensBeforeWrite(t *testing.T) {
+	i := RemoteServiceInstaller{RunInput: func(context.Context, sshClient, string, []byte) error {
+		t.Fatal("attempted to write an invalid credential")
+		return nil
+	}}
+	for _, secure := range []bool{false, true} {
+		for _, invalid := range []string{"", "one\ntwo", "one\rtwo", "one\x00two"} {
+			if err := i.replaceServiceAuth(t.Context(), nil, "/opt/noca/services/1", invalid, secure); err == nil {
+				t.Fatal("invalid credential accepted")
+			}
+		}
+	}
+}
+
 func TestRefreshCloneDoesNotAppendOrLaunchAfterWriteFailure(t *testing.T) {
-	for _, fail := range []bool{false, true} {
-		writes, starts := 0, 0
-		i := RemoteServiceInstaller{
-			LockServices: noOpServiceLock, UploadText: testRemoteTextUpload,
-			Dial: func(context.Context, string, string, *ssh.ClientConfig) (sshClient, error) {
-				return &fakeSSHClient{}, nil
-			},
-			RunInput: func(_ context.Context, _ sshClient, _ string, data []byte) error {
-				writes++
-				if string(data) != "fresh-clone\n" {
-					t.Fatal("incorrect credential payload")
-				}
-				if fail {
-					return errors.New("write failed")
-				}
-				return nil
-			},
-			RunCommand: func(_ context.Context, _ sshClient, command string) (string, error) {
-				if strings.Contains(command, "active-stage.json") {
-					return `{"version":"1","path":"/opt/noca/services/1"}`, nil
-				}
-				if strings.Contains(command, "fresh-clone") || strings.Contains(command, `>> "$token_file"`) {
-					t.Fatal("clone must not append credentials or put them in a command")
-				}
-				if strings.Contains(command, "nohup env") {
-					starts++
-				}
-				return "", nil
-			},
-		}
-		err := i.RefreshServiceAuth(t.Context(), ServiceAuthOptions{
-			Connection: SSHConnectionInfo{Host: "192.0.2.8", Port: 22, Username: "ubuntu", Password: "secret"},
-			Platform:   linuxARM64ServicePlatform, ServiceAuthToken: "fresh-clone", ReplaceServiceAuth: true, ServiceTLS: testServiceTLSMaterial(),
-		})
-		if (err != nil) != fail || writes != 1 || (fail && starts != 0) || (!fail && starts != 1) {
-			t.Fatalf("unexpected refresh result: writes=%d starts=%d err=%v", writes, starts, err)
-		}
+	t.Run("success", func(t *testing.T) {
+		checkCloneRefresh(t, nil, 1)
+	})
+	t.Run("write failure", func(t *testing.T) {
+		checkCloneRefresh(t, errors.New("write failed"), 0)
+	})
+}
+
+func checkCloneRefresh(t *testing.T, writeErr error, wantStarts int) {
+	t.Helper()
+	writes, starts := 0, 0
+	i := RemoteServiceInstaller{
+		LockServices: noOpServiceLock, UploadText: testRemoteTextUpload,
+		Dial: func(context.Context, string, string, *ssh.ClientConfig) (sshClient, error) {
+			return &fakeSSHClient{}, nil
+		},
+		RunInput: func(_ context.Context, _ sshClient, _ string, data []byte) error {
+			writes++
+			if string(data) != "fresh-clone\n" {
+				t.Fatal("incorrect credential payload")
+			}
+			return writeErr
+		},
+		RunCommand: func(_ context.Context, _ sshClient, command string) (string, error) {
+			if strings.Contains(command, "active-stage.json") {
+				return `{"version":"1","path":"/opt/noca/services/1"}`, nil
+			}
+			if strings.Contains(command, "fresh-clone") || strings.Contains(command, `>> "$token_file"`) {
+				t.Fatal("clone must not append credentials or put them in a command")
+			}
+			if strings.Contains(command, "nohup env") {
+				starts++
+			}
+			return "", nil
+		},
+	}
+	err := i.RefreshServiceAuth(t.Context(), ServiceAuthOptions{
+		Connection: SSHConnectionInfo{Host: "192.0.2.8", Port: 22, Username: "ubuntu", Password: "secret"},
+		Platform:   linuxARM64ServicePlatform, ServiceAuthToken: "fresh-clone", ReplaceServiceAuth: true, ServiceTLS: testServiceTLSMaterial(),
+	})
+	if !errors.Is(err, writeErr) || writes != 1 || starts != wantStarts {
+		t.Fatalf("unexpected refresh result: writes=%d starts=%d err=%v", writes, starts, err)
 	}
 }
 
@@ -159,6 +183,21 @@ func TestLinuxCloneCredentialFiles(t *testing.T) {
 	script := strings.Replace(clearMultipassServiceAuthScript, linuxServiceInstallRoot, shellQuote(root), 1)
 	script = strings.Replace(script, "/tmp/noca-service-lifecycle.lock", shellQuote(filepath.Join(root, "lock")), 1)
 	run := func() error { return exec.CommandContext(t.Context(), "bash", "-c", script).Run() }
+	checkCloneStageCleanup(t, root, run)
+	stage := filepath.Join(root, "active")
+	for _, secure := range []bool{false, true} {
+		checkCloneCredentialFile(t, stage, secure)
+	}
+	if err := os.Symlink(stage, filepath.Join(root, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if run() == nil {
+		t.Fatal("unexpectedly traversed a symlinked stage")
+	}
+}
+
+func checkCloneStageCleanup(t *testing.T, root string, run func() error) {
+	t.Helper()
 	for _, version := range []string{"old", "active"} {
 		stage := filepath.Join(root, version)
 		if err := os.Mkdir(stage, 0700); err != nil {
@@ -178,34 +217,29 @@ func TestLinuxCloneCredentialFiles(t *testing.T) {
 			t.Fatal("stale credential survived")
 		}
 	}
+}
+
+func checkCloneCredentialFile(t *testing.T, stage string, secure bool) {
+	t.Helper()
 	i := RemoteServiceInstaller{local: true}
-	stage := filepath.Join(root, "active")
 	file := filepath.Join(stage, "service-auth-token")
-	for _, secure := range []bool{false, true} {
-		if err := os.WriteFile(file, []byte("old\tread\n"+hashServiceToken("other")+"\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		for range 2 {
-			if err := i.replaceServiceAuth(t.Context(), nil, stage, "new", secure); err != nil {
-				t.Fatal(err)
-			}
-		}
-		want := "new"
-		if secure {
-			want = hashServiceToken(want)
-		}
-		data, err := os.ReadFile(file)
-		if err != nil || string(data) != want+"\n" {
-			t.Fatal("previous credentials survived replacement")
-		}
-		if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0600 {
-			t.Fatal("credential permissions are not private")
-		}
-	}
-	if err := os.Symlink(stage, filepath.Join(root, "linked")); err != nil {
+	if err := os.WriteFile(file, []byte("old\tread\n"+hashServiceToken("other")+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if run() == nil {
-		t.Fatal("unexpectedly traversed a symlinked stage")
+	for range 2 {
+		if err := i.replaceServiceAuth(t.Context(), nil, stage, "new", secure); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := "new"
+	if secure {
+		want = hashServiceToken(want)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil || string(data) != want+"\n" {
+		t.Fatal("previous credentials survived replacement")
+	}
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("credential permissions are not private")
 	}
 }

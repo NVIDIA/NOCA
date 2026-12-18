@@ -97,6 +97,10 @@ func (i RemoteServiceInstaller) installSecureLinuxCredentials(ctx context.Contex
 	if err != nil {
 		return fmt.Errorf("stage service verifier: %w", err)
 	}
+	return i.installSecureLinuxUnit(ctx, client, stage, opts.Connection.Username, encrypted)
+}
+
+func (i RemoteServiceInstaller) installSecureLinuxUnit(ctx context.Context, client sshClient, stage, username, encryptedKey string) error {
 	launcher := `#!/bin/sh
 set -eu
 : "${CREDENTIALS_DIRECTORY:?systemd credential delivery is required}"
@@ -115,7 +119,7 @@ exec bash ./run_executables.sh
 	quote := func(value string) string { return strconv.Quote(strings.ReplaceAll(value, "%", "%%")) }
 	// The package launcher backgrounds its controllers and exits. Track the
 	// entire cgroup so systemd keeps those children alive after launcher exit.
-	unit := fmt.Sprintf("[Unit]\nDescription=NOCA services with encrypted credentials\nAfter=network.target\n[Service]\nType=simple\nExitType=cgroup\nUser=%s\nWorkingDirectory=%s\nLoadCredentialEncrypted=noca-tls-key:%s\nExecStart=/bin/sh %s\nRestart=on-failure\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n", opts.Connection.Username, stage, encrypted, quote(launcherPath))
+	unit := fmt.Sprintf("[Unit]\nDescription=NOCA services with encrypted credentials\nAfter=network.target\n[Service]\nType=simple\nExitType=cgroup\nUser=%s\nWorkingDirectory=%s\nLoadCredentialEncrypted=noca-tls-key:%s\nExecStart=/bin/sh %s\nRestart=on-failure\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n", username, stage, encryptedKey, quote(launcherPath))
 	unitPath := path.Join(stage, secureLinuxUnit(stage))
 	if err := i.uploadText()(ctx, client, unitPath, unit, 0o600); err != nil {
 		return err

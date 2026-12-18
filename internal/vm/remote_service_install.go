@@ -148,6 +148,11 @@ func (i RemoteServiceInstaller) RefreshServiceAuth(ctx context.Context, opts Ser
 	if err != nil {
 		return err
 	}
+	return i.refreshServiceAuthAtStage(ctx, client, opts, stageDir, token)
+}
+
+// The caller holds the service lifecycle lock for the entire refresh.
+func (i RemoteServiceInstaller) refreshServiceAuthAtStage(ctx context.Context, client sshClient, opts ServiceAuthOptions, stageDir, token string) error {
 	secure, err := i.secureAuthRefreshRequired(ctx, client, opts, stageDir)
 	if err != nil {
 		return err
