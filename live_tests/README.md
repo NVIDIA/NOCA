@@ -2,6 +2,30 @@
 
 These tests exercise real Docker, OpenShell, router, and sandbox resources. They are intentionally separate from `go test ./...` because they require host services, network access, registry credentials, and destructive cleanup.
 
+## Multipass clone token isolation
+
+Use a disposable Multipass environment with no existing `noca-vm-base` for
+the first run. Use an isolated `NOCA_CREDENTIAL_ROOT` with mode `0700`, a
+CLI built from this checkout, and the same signed controller release for
+both creates. Keep tokens out of logs, shell arguments, and test reports.
+
+| Check | Expected result |
+| --- | --- |
+| Create A with `noca vm create --service-tag <tag>` | The CLI provisions the base, stops it, and registers only A. The base has no staged controller token after provisioning. |
+| Create B with the same command | The CLI reuses the stopped base. A and B have distinct credentials and TLS CAs. |
+| Check each guest's active stage | `service-auth-token` is a regular file with mode `0600` and exactly one credential. In secure mode it contains only the SHA-256 verifier. No inactive stage retains an inherited token. |
+| Run `noca vm test <name>` and `noca vm services status <name>` on both | SSH works and computer, browser and terminal report ready. |
+| Check authenticated HTTPS readiness on both guests | Using each destination's own CA, its credential returns 200 on all three controllers. The other test guest's credential and a missing credential must return 401 or 403. A TLS error, timeout, or 503 is a failed check. |
+| Restart services with `noca vm services restart <name>` | The same credentials continue to work. Repeat the readiness checks in both directions. |
+| Reuse a disposable legacy base with multiple synthetic credentials | Only the new clone credential works. Repeat with an inactive controller version present and with a development package reinstall. |
+| Simulate a credential cleanup or write failure | Creation fails without registering a clone. A previously stopped base and any other VM survive. |
+| Exercise a normal rotation on an existing secure Linux test VM | Both generations work until explicit retirement. Afterwards only the new generation works. |
+
+The readiness endpoints are `8000/health/ready`, `8001/health`, and
+`8002/health`. Run the file, failure, and rotation regressions with
+`go test ./internal/vm -run 'Clone|CreateFailsClosed|ServiceTokenVerifiers|SecureLinuxVerifierFiles'`.
+Run the Linux-only file checks on Linux. Clean up only resources created for this test.
+
 ## Provider router E2E
 
 [`providers/run.py`](providers/README.md) creates a fresh gateway, router, and

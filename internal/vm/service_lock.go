@@ -187,7 +187,7 @@ func (s *serviceLockStream) release() {
 	s.close()
 }
 
-const linuxServiceLockScript = `set -eu
+const linuxServiceLockPrelude = `set -eu
 command -v flock >/dev/null || { echo 'flock is required for service lifecycle locking'; exit 1; }
 lock=/tmp/noca-service-lifecycle.lock
 [ ! -L "$lock" ] || { echo 'service lock path must not be a symbolic link'; exit 1; }
@@ -195,7 +195,9 @@ umask 000
 exec 9>>"$lock"
 flock -n 9 || { echo 'another service operation is in progress'; exit 75; }
 umask 077
-work=$(mktemp -d)
+`
+
+const linuxServiceLockScript = linuxServiceLockPrelude + `work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT TERM HUP
 printf 'NOCA_LOCKED\n'

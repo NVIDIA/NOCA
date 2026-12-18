@@ -89,7 +89,12 @@ func (i RemoteServiceInstaller) installSecureLinuxCredentials(ctx context.Contex
 	if err := i.runCredentialInput(ctx, client, encrypt, []byte(tls.ServerPrivateKey)); err != nil {
 		return err
 	}
-	if err := i.writeSecureVerifier(ctx, client, stage, opts.ServiceAuthToken); err != nil {
+	if opts.ReplaceServiceAuth {
+		err = i.replaceServiceAuth(ctx, client, stage, opts.ServiceAuthToken, true)
+	} else {
+		err = i.writeSecureVerifier(ctx, client, stage, opts.ServiceAuthToken)
+	}
+	if err != nil {
 		return fmt.Errorf("stage service verifier: %w", err)
 	}
 	launcher := `#!/bin/sh
@@ -162,12 +167,33 @@ func (i RemoteServiceInstaller) writeSecureVerifier(ctx context.Context, client 
 	if err != nil {
 		return err
 	}
-	// The service lifecycle lock serializes read/modify/replace. Only hashes cross
-	// this write boundary; legacy plaintext is kept in memory while converting it.
+	return i.writeServiceAuthFile(ctx, client, filename, verifiers)
+}
+
+// A clone has no clients to migrate. Never copy even scoped or hashed entries
+// from the template into its new authentication file.
+func (i RemoteServiceInstaller) replaceServiceAuth(ctx context.Context, client sshClient, stage, token string, secure bool) error {
+	if !validServiceToken(token) {
+		return errors.New("invalid service credential")
+	}
+	if secure {
+		token = hashServiceToken(token)
+	}
+	return i.writeServiceAuthFile(ctx, client, path.Join(stage, "service-auth-token"), token+"\n")
+}
+
+// Caller holds the service lifecycle lock. Send credentials only over stdin.
+func (i RemoteServiceInstaller) writeServiceAuthFile(ctx context.Context, client sshClient, filename, contents string) error {
 	script := `set -eu
 umask 077
 p=` + shellQuote(filename) + `
+parent=$(dirname "$p")
+while [ "$parent" != / ] && [ "$parent" != . ]; do
+  test ! -L "$parent"
+  parent=$(dirname "$parent")
+done
 test ! -L "$p"
+if [ -e "$p" ]; then test -f "$p"; test -O "$p"; fi
 tmp=$(mktemp "${p}.XXXXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
 cat > "$tmp"
@@ -176,7 +202,7 @@ sync -- "$tmp"
 mv -fT -- "$tmp" "$p"
 sync -- "$(dirname "$p")"
 `
-	return i.runCredentialInput(ctx, client, "bash -c "+shellQuote(script), []byte(verifiers))
+	return i.runCredentialInput(ctx, client, "bash -c "+shellQuote(script), []byte(contents))
 }
 
 func validCredentialContract(raw []byte) bool {

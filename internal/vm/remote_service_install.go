@@ -21,13 +21,14 @@ import (
 )
 
 type InstallOptions struct {
-	Connection        SSHConnectionInfo
-	Package           ServicePackageRef
-	WindowsPythonPath string
-	ServiceAuthToken  string
-	SecureCredentials bool
-	ServiceTLS        *ServiceTLSMaterial
-	Progress          RemoteInstallProgressFunc
+	Connection         SSHConnectionInfo
+	Package            ServicePackageRef
+	WindowsPythonPath  string
+	ServiceAuthToken   string
+	ReplaceServiceAuth bool // Fresh Linux clone: do not admit previous credentials.
+	SecureCredentials  bool
+	ServiceTLS         *ServiceTLSMaterial
+	Progress           RemoteInstallProgressFunc
 }
 
 type ServiceStatusOptions struct {
@@ -36,12 +37,13 @@ type ServiceStatusOptions struct {
 }
 
 type ServiceAuthOptions struct {
-	Connection        SSHConnectionInfo
-	Platform          string
-	ServiceAuthToken  string
-	SecureCredentials bool
-	ServiceTLS        *ServiceTLSMaterial
-	Progress          RemoteInstallProgressFunc
+	Connection         SSHConnectionInfo
+	Platform           string
+	ServiceAuthToken   string
+	ReplaceServiceAuth bool // Fresh Linux clone: do not admit previous credentials.
+	SecureCredentials  bool
+	ServiceTLS         *ServiceTLSMaterial
+	Progress           RemoteInstallProgressFunc
 }
 
 type ServiceLifecycleOptions struct {
@@ -150,6 +152,9 @@ func (i RemoteServiceInstaller) RefreshServiceAuth(ctx context.Context, opts Ser
 	if err != nil {
 		return err
 	}
+	if opts.ReplaceServiceAuth && !isLinuxServicePlatform(opts.Platform) {
+		return fmt.Errorf("controller credential replacement requires Linux")
+	}
 	if secure {
 		return i.refreshSecureLinuxAuth(ctx, client, opts, stageDir, token)
 	}
@@ -160,6 +165,12 @@ func (i RemoteServiceInstaller) RefreshServiceAuth(ctx context.Context, opts Ser
 		if err := i.writeWindowsLaunchFiles(ctx, client, stageDir, windowsScheduledTaskName(stageVersion(stageDir))); err != nil {
 			return err
 		}
+	}
+	if opts.ReplaceServiceAuth {
+		if err := i.replaceServiceAuth(ctx, client, stageDir, token, false); err != nil {
+			return err
+		}
+		return i.runServiceAuthRefresh(ctx, client, opts, linuxServiceAuthRefreshCommand(stageDir, true, ""))
 	}
 	cmd, err := serviceAuthRefreshCommand(opts.Platform, stageDir, token)
 	if err != nil {
@@ -239,6 +250,9 @@ type remoteInstallPlan struct {
 }
 
 func validateInstallOptions(opts *InstallOptions) error {
+	if opts.ReplaceServiceAuth && !isLinuxServicePlatform(opts.Package.Platform) {
+		return fmt.Errorf("controller credential replacement requires Linux")
+	}
 	opts.ServiceAuthToken = strings.TrimSpace(opts.ServiceAuthToken)
 	if opts.ServiceAuthToken == "" {
 		return fmt.Errorf("service auth token is required")
@@ -315,6 +329,9 @@ func (i RemoteServiceInstaller) prepareRemoteInstall(ctx context.Context, client
 		return err
 	}
 	remoteInstallProgress(opts.Progress, "Writing NOCA services auth token file")
+	if opts.ReplaceServiceAuth {
+		return i.replaceServiceAuth(ctx, client, plan.stageDir, opts.ServiceAuthToken, false)
+	}
 	if _, err := i.runCommand()(ctx, client, plan.authCmd); err != nil {
 		return fmt.Errorf("write service auth token in %s: %w", plan.stageDir, err)
 	}
@@ -434,7 +451,7 @@ func serviceAuthRefreshCommand(platform, stageDir, token string) (string, error)
 	}
 	switch strings.TrimSpace(platform) {
 	case linuxX8664ServicePlatform, linuxARM64ServicePlatform:
-		return linuxServiceAuthRefreshCommand(stageDir, token), nil
+		return linuxServiceAuthRefreshCommand(stageDir, false, token), nil
 	case "windows":
 		return windowsServiceAuthRefreshCommand(stageDir, token), nil
 	default:
@@ -870,9 +887,8 @@ func powershellDoubleQuote(value string) string {
 	return `"` + value + `"`
 }
 
-func linuxServiceAuthTokenCommand(stageDir, token string) string {
-	script := fmt.Sprintf(`set -eu
-umask 077
+func appendLinuxServiceToken(stageDir, token string) string {
+	return fmt.Sprintf(`umask 077
 token_file=%s/service-auth-token
 if [ -s "$token_file" ]; then
   printf '\n%%s\n' %s >> "$token_file"
@@ -881,10 +897,18 @@ else
 fi
 chmod 600 "$token_file"
 `, shellQuote(stageDir), shellQuote(token), shellQuote(token))
-	return shellCommandPrefix + shellQuote(script)
 }
 
-func linuxServiceAuthRefreshCommand(stageDir, token string) string {
+func linuxServiceAuthTokenCommand(stageDir, token string) string {
+	return shellCommandPrefix + shellQuote("set -eu\n"+appendLinuxServiceToken(stageDir, token))
+}
+
+func linuxServiceAuthRefreshCommand(stageDir string, replaced bool, token string) string {
+	// A fresh clone already has one credential installed atomically via stdin.
+	setup := `auth_header="Authorization: Bearer $(cat "$stage/service-auth-token")"`
+	if !replaced {
+		setup = appendLinuxServiceToken(stageDir, token) + "auth_header=" + shellQuote("Authorization: Bearer "+token)
+	}
 	script := fmt.Sprintf(`set -eu
 stage=%s
 if [ ! -f "$stage/run_executables.sh" ]; then
@@ -892,14 +916,7 @@ if [ ! -f "$stage/run_executables.sh" ]; then
   exit 1
 fi
 echo "NOCA_SERVICE_AUTH_REFRESH_STAGE=$stage"
-umask 077
-token_file="$stage/service-auth-token"
-if [ -s "$token_file" ]; then
-  printf '\n%%s\n' %s >> "$token_file"
-else
-  printf '%%s\n' %s > "$token_file"
-fi
-chmod 600 "$token_file"
+%s
 if ! command -v curl >/dev/null 2>&1; then
   echo "curl is required to verify authenticated NOCA service health checks" >&2
   exit 1
@@ -917,14 +934,13 @@ done
 sleep 1
 cd "$stage"
 nohup env NOCA_SERVICE_AUTH_TOKEN_FILE="$stage/service-auth-token" NOCA_SERVICE_TLS_CERT_FILE="$stage/service-tls/server-cert.pem" NOCA_SERVICE_TLS_KEY_FILE="$stage/service-tls/server-key.pem" ./run_executables.sh > "$stage/noca-services-refresh.log" 2>&1 &
-auth_header=%s
 deadline=$(($(date +%%s)+%d))
 while true; do
   missing=""
   for port in 8000 8001 8002; do
     health_path=health
     if [ "$port" = "8000" ]; then health_path=health/ready; fi
-    if curl -fsS --cacert "$stage/service-tls/ca.pem" -H "$auth_header" "https://127.0.0.1:${port}/${health_path}" >/dev/null 2>&1; then
+    if printf '%%s\n' "$auth_header" | curl -fsS --cacert "$stage/service-tls/ca.pem" -H @- "https://127.0.0.1:${port}/${health_path}" >/dev/null 2>&1; then
       continue
     fi
     missing="$missing $port"
@@ -948,7 +964,7 @@ while true; do
     exit 1
   fi
   sleep 2
-done`, shellQuote(stageDir), shellQuote(token), shellQuote(token), shellQuote("Authorization: Bearer "+token), serviceReadinessTimeoutSeconds)
+done`, shellQuote(stageDir), setup, serviceReadinessTimeoutSeconds)
 	return shellCommandPrefix + shellQuote(script)
 }
 
@@ -1525,7 +1541,7 @@ func windowsJoinPath(parts ...string) string {
 
 func (i RemoteServiceInstaller) refreshSecureLinuxAuth(ctx context.Context, client sshClient, opts ServiceAuthOptions, stageDir, token string) error {
 
-	install := InstallOptions{Connection: opts.Connection, ServiceAuthToken: token, ServiceTLS: opts.ServiceTLS, SecureCredentials: true}
+	install := InstallOptions{Connection: opts.Connection, ServiceAuthToken: token, ServiceTLS: opts.ServiceTLS, SecureCredentials: true, ReplaceServiceAuth: opts.ReplaceServiceAuth}
 	if err := i.installSecureLinuxCredentials(ctx, client, install, stageDir); err != nil {
 		return err
 	}

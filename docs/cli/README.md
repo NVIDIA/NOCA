@@ -891,6 +891,8 @@ CLI archives and checksums are published by the GitHub Actions release workflow;
 
 Every clone receives newly generated SSH, VNC, and service-auth credentials before it is saved. Because the Linux service processes stop with the base, the CLI restarts them and verifies their authenticated health on the final clone. An incomplete newly launched base is removed if provisioning fails. Once the base has been successfully provisioned and stopped, it is preserved if the final clone or start operation fails so a later `vm create` can retry without reprovisioning.
 
+The CLI removes the bootstrap controller token from a new base before stopping it. For an older stopped base, it clears inherited controller tokens on the new guest immediately after launch. A managed clone starts with one controller credential, even if its base had several installed versions or an in-progress credential rotation. Existing VMs and the original stopped base are unchanged. Normal rotation on an existing VM still allows overlapping credentials until retirement. See the [clone isolation smoke tests](../../live_tests/README.md#multipass-clone-token-isolation).
+
 The generated VM is saved with its SSH/VNC credentials, and the CLI starts a detached localhost noVNC tunnel. The printed `View desktop` URL uses `127.0.0.1:<port>/vnc.html` so macOS hosts do not need direct browser routing to the Multipass guest IP.
 
 Use `noca vm credentials <name>` to inspect the saved access details. For Multipass VMs, the `NOVNC_TUNNEL` row shows the command that restarts the tunnel if the helper process exits:
