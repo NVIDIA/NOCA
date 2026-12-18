@@ -160,13 +160,13 @@ func assertMultipassCreationCalls(t *testing.T, mp *fakeMultipass, validator *fa
 	if mp.launchOpts.CloudInitPath == "" {
 		t.Fatalf("launchOpts.CloudInitPath is empty, want a real temp file path")
 	}
-	if got := strings.Join(mp.calls, ","); got != "check,state,launch,wait,exec,exec,exec,exec,exec,info,stop,clone,start,exec,exec,exec,exec,info" {
+	if got := strings.Join(mp.calls, ","); got != "check,state,launch,wait,exec,exec,exec,exec,exec,info,exec,stop,clone,start,exec,exec,exec,exec,info" {
 		t.Fatalf("call order = %q, want base provisioning followed by clone", got)
 	}
 	if got := strings.Join(validator.calls, ","); got != "validate,validate" {
 		t.Fatalf("validator call order = %q, want base and cloned VM validation", got)
 	}
-	if got := len(mp.execs); got != 9 {
+	if got := len(mp.execs); got != 10 {
 		t.Fatalf("len(execs) = %d, want base setup plus cloned VM credential rotation", got)
 	}
 }
@@ -182,14 +182,17 @@ func assertMultipassProvisioningCommands(t *testing.T, mp *fakeMultipass) {
 	if got := mp.execs[4]; got.Name != defaultMultipassBaseName || !strings.Contains(strings.Join(got.Args, " "), "PasswordAuthentication yes") || !strings.Contains(strings.Join(got.Args, " "), "KbdInteractiveAuthentication yes") {
 		t.Fatalf("exec call[4] = %#v, want ssh password and keyboard-interactive auth enablement", got)
 	}
-	if got := mp.execs[5]; got.Name != "vm-alpha" || !strings.Contains(got.Stdin, "vncpasswd -f") {
-		t.Fatalf("exec call[5] = %#v, want cloned VM VNC password setup", got)
+	if got := mp.execs[5]; got.Name != defaultMultipassBaseName || got.Stdin != clearMultipassServiceAuthScript {
+		t.Fatal("base was not scrubbed before stop and clone")
 	}
-	if got := mp.execs[7]; got.Name != "vm-alpha" || !strings.Contains(got.Stdin, "chpasswd") {
-		t.Fatalf("exec call[7] = %#v, want cloned VM SSH password setup", got)
+	if got := mp.execs[6]; got.Name != "vm-alpha" || !strings.Contains(got.Stdin, "vncpasswd -f") {
+		t.Fatalf("exec call[6] = %#v, want cloned VM VNC password setup", got)
 	}
-	if got := mp.execs[8]; got.Name != "vm-alpha" || !strings.Contains(strings.Join(got.Args, " "), "00-noca-password-auth.conf") {
-		t.Fatalf("exec call[8] = %#v, want cloned VM SSH auth override", got)
+	if got := mp.execs[8]; got.Name != "vm-alpha" || !strings.Contains(got.Stdin, "chpasswd") {
+		t.Fatalf("exec call[8] = %#v, want cloned VM SSH password setup", got)
+	}
+	if got := mp.execs[9]; got.Name != "vm-alpha" || !strings.Contains(strings.Join(got.Args, " "), "00-noca-password-auth.conf") {
+		t.Fatalf("exec call[9] = %#v, want cloned VM SSH auth override", got)
 	}
 }
 
@@ -312,7 +315,7 @@ func assertStoppedBaseClone(t *testing.T, record Record, mp *fakeMultipass, pack
 	if record.ID != "vm-clone" || record.Address != "192.168.64.22" {
 		t.Fatalf("record = %#v, want cloned VM identity and address", record)
 	}
-	if got := strings.Join(mp.calls, ","); got != "check,state,clone,start,exec,exec,exec,exec,info" {
+	if got := strings.Join(mp.calls, ","); got != "check,state,clone,start,exec,exec,exec,exec,exec,info" {
 		t.Fatalf("multipass calls = %q, want clone/start without launch or stop", got)
 	}
 	if len(mp.cloneCalls) != 1 || mp.cloneCalls[0] != (cloneCall{Source: defaultMultipassBaseName, Name: "vm-clone"}) {
@@ -321,13 +324,13 @@ func assertStoppedBaseClone(t *testing.T, record Record, mp *fakeMultipass, pack
 	if len(mp.startNames) != 1 || mp.startNames[0] != "vm-clone" {
 		t.Fatalf("startNames = %#v, want vm-clone", mp.startNames)
 	}
-	if len(mp.execs) != 4 {
-		t.Fatalf("execs = %#v, want VNC password, restart, SSH password, and SSH auth updates", mp.execs)
+	if len(mp.execs) != 5 || mp.execs[0].Name != record.ID || mp.execs[0].Stdin != clearMultipassServiceAuthScript {
+		t.Fatal("clone must discard inherited controller credentials before other guest setup")
 	}
-	if command := mp.execs[0].Stdin; !strings.Contains(command, "vncpasswd -f") {
-		t.Fatalf("first cloned VM command = %q, want VNC password rotation", command)
+	if command := mp.execs[1].Stdin; !strings.Contains(command, "vncpasswd -f") {
+		t.Fatalf("cloned VM command = %q, want VNC password rotation", command)
 	}
-	if command := strings.Join(mp.execs[3].Args, " "); !strings.Contains(command, "Ciphers "+managedSSHCiphers) {
+	if command := strings.Join(mp.execs[4].Args, " "); !strings.Contains(command, "Ciphers "+managedSSHCiphers) {
 		t.Fatalf("clone SSH configuration omitted managed baseline: %s", command)
 	}
 	if packages.calls != 0 || installer.calls != 0 || installer.refreshCalls != 1 {
@@ -446,6 +449,10 @@ func TestManagerCreateStartsServicesOnCloneBuiltFromNewBase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
+	if installer.installedToken == "" || installer.installedToken == record.ServiceAuthToken ||
+		installer.lastAuthRefreshToken != record.ServiceAuthToken || !installer.refreshReplaced || installer.installReplaced {
+		t.Fatal("first clone must replace its temporary base credential with a distinct registered token")
+	}
 	if installer.calls != 1 || installer.refreshCalls != 1 {
 		t.Fatalf("installer install/refresh calls = %d/%d, want base install and clone restart", installer.calls, installer.refreshCalls)
 	}
@@ -530,7 +537,7 @@ func TestManagerCreateDoesNotUseLegacyServiceBinaryCopy(t *testing.T) {
 			if record.ID != "vm-alpha" {
 				t.Fatalf("record.ID = %q, want vm-alpha", record.ID)
 			}
-			if got := strings.Join(mp.calls, ","); got != "check,state,launch,wait,exec,exec,exec,exec,exec,info,stop,clone,start,exec,exec,exec,exec,info" {
+			if got := strings.Join(mp.calls, ","); got != "check,state,launch,wait,exec,exec,exec,exec,exec,info,exec,stop,clone,start,exec,exec,exec,exec,info" {
 				t.Fatalf("call order = %q, want service transfer skipped", got)
 			}
 		})
@@ -1491,10 +1498,12 @@ func TestManagerAddBYOVMRefreshesServiceAuthWhenPortsAlreadyActive(t *testing.T)
 	if err != nil {
 		t.Fatalf("Add() error = %v", err)
 	}
-	assertActiveServicesAuthRefresh(t, store, packages, installer, statusChecker, record, progress)
+	assertActiveServicesAuthRefresh(t, packages, installer, statusChecker)
+	assertActiveServiceRegistration(t, store, record)
+	assertActiveServicesProgress(t, progress)
 }
 
-func assertActiveServicesAuthRefresh(t *testing.T, store *Store, packages *fakeServicePackages, installer *fakeServiceInstaller, statusChecker *fakeServiceStatusChecker, record Record, progress []string) {
+func assertActiveServicesAuthRefresh(t *testing.T, packages *fakeServicePackages, installer *fakeServiceInstaller, statusChecker *fakeServiceStatusChecker) {
 	t.Helper()
 	if packages.calls != 0 {
 		t.Fatalf("packages.calls = %d, want 0", packages.calls)
@@ -1504,6 +1513,9 @@ func assertActiveServicesAuthRefresh(t *testing.T, store *Store, packages *fakeS
 	}
 	if installer.refreshCalls != 1 {
 		t.Fatalf("installer.refreshCalls = %d, want 1", installer.refreshCalls)
+	}
+	if installer.refreshReplaced {
+		t.Fatal("registering a BYOVM must preserve existing service clients")
 	}
 	if installer.lastServiceAuthToken == "" || installer.lastAuthRefreshToken != installer.lastServiceAuthToken {
 		t.Fatalf("installer auth tokens install=%q refresh=%q, want matching refresh token", installer.lastServiceAuthToken, installer.lastAuthRefreshToken)
@@ -1520,6 +1532,10 @@ func assertActiveServicesAuthRefresh(t *testing.T, store *Store, packages *fakeS
 	if statusChecker.lastPlatform != "linux-x86_64" {
 		t.Fatalf("statusChecker.lastPlatform = %q, want linux-x86_64", statusChecker.lastPlatform)
 	}
+}
+
+func assertActiveServiceRegistration(t *testing.T, store *Store, record Record) {
+	t.Helper()
 	if record.NOCAServicesVersion != "" {
 		t.Fatalf("NOCAServicesVersion = %q, want empty because existing service version is unknown", record.NOCAServicesVersion)
 	}
@@ -1532,7 +1548,6 @@ func assertActiveServicesAuthRefresh(t *testing.T, store *Store, packages *fakeS
 	if _, err := store.Get("linux-host"); err != nil {
 		t.Fatalf("store.Get() error = %v", err)
 	}
-	assertActiveServicesProgress(t, progress)
 }
 
 func assertActiveServicesProgress(t *testing.T, progress []string) {
@@ -2627,6 +2642,9 @@ type fakeServiceInstaller struct {
 	lastServiceTLS          *ServiceTLSMaterial
 	lastAuthRefreshPlatform string
 	lastAuthRefreshToken    string
+	installedToken          string
+	installReplaced         bool
+	refreshReplaced         bool
 	calls                   int
 	refreshCalls            int
 	progressMessages        []string
@@ -2636,6 +2654,8 @@ func (f *fakeServiceInstaller) Install(_ context.Context, opts InstallOptions) e
 	f.calls++
 	f.lastConnection = opts.Connection
 	f.lastPackage = opts.Package
+	f.installedToken = opts.ServiceAuthToken
+	f.installReplaced = opts.ReplaceServiceAuth
 	f.lastWindowsPythonPath = opts.WindowsPythonPath
 	f.lastServiceAuthToken = opts.ServiceAuthToken
 	f.lastServiceTLS = opts.ServiceTLS
@@ -2655,6 +2675,7 @@ func (f *fakeServiceInstaller) RefreshServiceAuth(_ context.Context, opts Servic
 	f.lastConnection = opts.Connection
 	f.lastAuthRefreshPlatform = opts.Platform
 	f.lastAuthRefreshToken = opts.ServiceAuthToken
+	f.refreshReplaced = opts.ReplaceServiceAuth
 	f.lastServiceAuthToken = opts.ServiceAuthToken
 	f.lastServiceTLS = opts.ServiceTLS
 	if opts.Progress != nil {

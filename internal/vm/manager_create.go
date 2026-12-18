@@ -198,6 +198,11 @@ func (w *vmCreateWorkflow) cloneStoppedBase(ctx context.Context) error {
 		return err
 	}
 	w.startCloneDuration = w.performanceNow().Sub(startCloneStarted)
+	// Older bases may carry tokens in more than one installed service version.
+	// Clear them before configuring the desktop, SSH, or any controller.
+	if err := w.clearMultipassServiceAuth(ctx, w.finalID); err != nil {
+		return err
+	}
 	w.progress(CreateProgressFinish, CreateProgressStageCloneVM, fmt.Sprintf("cloned and started Multipass VM %s", w.finalID))
 	return w.configureVNCPassword(ctx, w.finalID)
 }
@@ -417,11 +422,12 @@ func (w *vmCreateWorkflow) installServices(ctx context.Context) (string, error) 
 	w.progress(CreateProgressDetail, CreateProgressStageDeployServices, fmt.Sprintf("NOCA services package resolved: %s", ref.FileName))
 	w.progress(CreateProgressStart, CreateProgressStageDeployServices, fmt.Sprintf("installing NOCA services package on %s:%d", w.info.IPv4, defaultSSHPort))
 	if err := w.manager.ServiceInstaller.Install(ctx, InstallOptions{
-		SecureCredentials: w.manager.Store.Secrets != nil,
-		Connection:        w.connection,
-		Package:           ref,
-		ServiceAuthToken:  w.serviceAuthToken,
-		ServiceTLS:        w.serviceTLS,
+		SecureCredentials:  w.manager.Store.Secrets != nil,
+		Connection:         w.connection,
+		Package:            ref,
+		ServiceAuthToken:   w.serviceAuthToken,
+		ReplaceServiceAuth: w.id == w.finalID && !w.standaloneDevelopmentVM(),
+		ServiceTLS:         w.serviceTLS,
 		Progress: func(message string) {
 			w.progress(CreateProgressDetail, CreateProgressStageDeployServices, message)
 		},
@@ -440,9 +446,49 @@ func (w *vmCreateWorkflow) completeBaseCreation() {
 	w.baseCreationComplete = true
 }
 
+// A template has no clients. Remove all staged controller credentials while
+// holding the normal lifecycle lock, including inactive versions that a later
+// install could reactivate. Run as the guest service owner, never as root.
+func (w *vmCreateWorkflow) clearMultipassServiceAuth(ctx context.Context, id string) error {
+	if err := w.manager.Multipass.ExecWithStdin(ctx, id, clearMultipassServiceAuthScript, "bash", "-s"); err != nil {
+		return fmt.Errorf("clear inherited controller credentials in %q: %w", id, err)
+	}
+	return nil
+}
+
+const clearMultipassServiceAuthScript = linuxServiceLockPrelude + `
+root=` + linuxServiceInstallRoot + `
+test ! -L /opt/noca
+test ! -L "$root"
+# A reinstall can create a missing directory. Check parents first so a
+# permission error cannot be mistaken for an absent services directory.
+for dir in /opt /opt/noca "$root"; do
+  test -e "$dir" || exit 0
+  test -d "$dir"
+  test -x "$dir"
+done
+test -r "$root"
+shopt -s dotglob nullglob
+for stage in "$root"/*; do
+  test ! -L "$stage"
+  test -d "$stage" || continue
+  test -x "$stage"
+  file="$stage/service-auth-token"
+  test ! -L "$file"
+  test -e "$file" || continue
+  test -f "$file" && test -O "$file" || exit 1
+  rm -- "$file"
+done
+`
+
 func (w *vmCreateWorkflow) finalizeBaseClone(ctx context.Context) error {
 	if w.baseExists || w.standaloneDevelopmentVM() {
 		return nil
+	}
+	// The base was verified using a temporary bootstrap credential. Never
+	// persist that credential in the stopped template or reuse it in a clone.
+	if err := w.clearMultipassServiceAuth(ctx, defaultMultipassBaseName); err != nil {
+		return err
 	}
 	w.progress(CreateProgressStart, CreateProgressStageCloneVM, fmt.Sprintf("stopping completed Multipass base VM %s", defaultMultipassBaseName))
 	if err := w.manager.Multipass.Stop(ctx, defaultMultipassBaseName); err != nil {
@@ -484,6 +530,7 @@ func (w *vmCreateWorkflow) refreshServicesOnNewClone(ctx context.Context) error 
 		return fmt.Errorf("generate service TLS certificate for cloned VM: %w", err)
 	}
 	w.serviceTLS = serviceTLS
+	w.serviceAuthToken = randomSecret(defaultServiceAuthTokenLen)
 	w.progress(CreateProgressMilestone, CreateProgressStageDeployServices, fmt.Sprintf("starting NOCA services on cloned VM %s", w.id))
 	return refresher.RefreshServiceAuth(ctx, w.serviceAuthOptions(w.sshConnection()))
 }
@@ -499,11 +546,12 @@ func (w *vmCreateWorkflow) sshConnection() SSHConnectionInfo {
 
 func (w *vmCreateWorkflow) serviceAuthOptions(connection SSHConnectionInfo) ServiceAuthOptions {
 	return ServiceAuthOptions{
-		SecureCredentials: w.manager.Store.Secrets != nil,
-		Connection:        connection,
-		Platform:          w.platform,
-		ServiceAuthToken:  w.serviceAuthToken,
-		ServiceTLS:        w.serviceTLS,
+		SecureCredentials:  w.manager.Store.Secrets != nil,
+		Connection:         connection,
+		Platform:           w.platform,
+		ServiceAuthToken:   w.serviceAuthToken,
+		ReplaceServiceAuth: w.id == w.finalID && !w.standaloneDevelopmentVM(),
+		ServiceTLS:         w.serviceTLS,
 		Progress: func(message string) {
 			w.progress(CreateProgressDetail, CreateProgressStageDeployServices, message)
 		},
