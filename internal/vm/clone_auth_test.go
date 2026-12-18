@@ -179,10 +179,20 @@ func TestLinuxCloneCredentialFiles(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires Linux flock and GNU coreutils")
 	}
-	root := t.TempDir()
-	script := strings.Replace(clearMultipassServiceAuthScript, linuxServiceInstallRoot, shellQuote(root), 1)
-	script = strings.Replace(script, "/tmp/noca-service-lifecycle.lock", shellQuote(filepath.Join(root, "lock")), 1)
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "noca", "services")
+	script := strings.ReplaceAll(clearMultipassServiceAuthScript, "/opt", shellQuote(tmp))
+	script = strings.Replace(script, "/tmp/noca-service-lifecycle.lock", shellQuote(filepath.Join(tmp, "lock")), 1)
 	run := func() error { return exec.CommandContext(t.Context(), "bash", "-c", script).Run() }
+	if err := os.Mkdir(filepath.Dir(root), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Errorf("missing services directory blocked reinstall: %v", err)
+	}
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	checkCloneStageCleanup(t, root, run)
 	stage := filepath.Join(root, "active")
 	for _, secure := range []bool{false, true} {
@@ -198,7 +208,8 @@ func TestLinuxCloneCredentialFiles(t *testing.T) {
 
 func checkCloneStageCleanup(t *testing.T, root string, run func() error) {
 	t.Helper()
-	for _, version := range []string{"old", "active"} {
+	versions := []string{"old", ".legacy", "active"}
+	for _, version := range versions {
 		stage := filepath.Join(root, version)
 		if err := os.Mkdir(stage, 0700); err != nil {
 			t.Fatal(err)
@@ -212,9 +223,9 @@ func checkCloneStageCleanup(t *testing.T, root string, run func() error) {
 			t.Fatal(err)
 		}
 	}
-	for _, version := range []string{"old", "active"} {
+	for _, version := range versions {
 		if _, err := os.Stat(filepath.Join(root, version, "service-auth-token")); !os.IsNotExist(err) {
-			t.Fatal("stale credential survived")
+			t.Fatalf("stale credential survived in %s", version)
 		}
 	}
 }

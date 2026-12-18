@@ -460,7 +460,15 @@ const clearMultipassServiceAuthScript = linuxServiceLockPrelude + `
 root=` + linuxServiceInstallRoot + `
 test ! -L /opt/noca
 test ! -L "$root"
-test -d "$root" && test -r "$root" && test -x "$root" || exit 1
+# A reinstall can create a missing directory. Check parents first so a
+# permission error cannot be mistaken for an absent services directory.
+for dir in /opt /opt/noca "$root"; do
+  test -e "$dir" || exit 0
+  test -d "$dir"
+  test -x "$dir"
+done
+test -r "$root"
+shopt -s dotglob nullglob
 for stage in "$root"/*; do
   test ! -L "$stage"
   test -d "$stage" || continue
