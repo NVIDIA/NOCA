@@ -5,7 +5,7 @@
 Each loop reads the task's grader log, grader source, saved output files and the agent's own trace
 (tasks.sqlite3) through read-only tools that only reach the task's folders and the harness's grader
 code, then submits one finding: what the grader failed on, what the agent did that caused it, a
-category and a fix. It uses an OpenAI-compatible chat endpoint (the NVIDIA inference gateway) and
+category and a fix. It uses an OpenAI-compatible chat endpoint (OpenRouter) and
 only the Python standard library, so it runs on the bare runner host.
 """
 from __future__ import annotations
@@ -135,6 +135,13 @@ class Budget:
             return self.left <= 0
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep the authorization header and task data on the configured endpoint."""
+
+    def redirect_request(self, *args):
+        return None
+
+
 class Gateway:
     """Minimal OpenAI-compatible chat client with retries on 429 and 5xx."""
 
@@ -147,16 +154,17 @@ class Gateway:
         if self.effort:
             body["reasoning_effort"] = self.effort
         data = json.dumps(body).encode()
+        opener = urllib.request.build_opener(NoRedirect)
         delay = 10.0
         for attempt in range(8):
             request = urllib.request.Request(self.url, data=data, headers={
                 "Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"})
             try:
-                with urllib.request.urlopen(request, timeout=900) as response:
+                with opener.open(request, timeout=900) as response:
                     return json.loads(response.read())
             except urllib.error.HTTPError as exc:
                 if exc.code not in (408, 409, 429, 500, 502, 503, 504) or attempt == 7:
-                    raise RuntimeError(f"gateway HTTP {exc.code}: {exc.read()[:300]!r}") from None
+                    raise RuntimeError(f"gateway HTTP {exc.code}") from None
             except (urllib.error.URLError, TimeoutError) as exc:
                 if attempt == 7:
                     raise RuntimeError(f"gateway unreachable: {exc}") from None
@@ -364,9 +372,8 @@ def analyse_all(contexts: list[TaskContext], gateway: Gateway, budget_tokens: in
 
 
 def gateway_from_env() -> Gateway | None:
-    key = os.environ.get("NVIDIA_API_KEY", "")
+    key = os.environ.get("OPENROUTER_API_KEY", "")
     if not key:
         return None
-    return Gateway(os.environ.get("REPORT_MODEL_BASE_URL", "https://inference-api.nvidia.com/v1"), key,
-                   os.environ.get("REPORT_MODEL", "aws/anthropic/bedrock-claude-opus-5-5"),
+    return Gateway("https://openrouter.ai/api/v1", key, "openai/gpt-6.2-astra",
                    os.environ.get("REPORT_MODEL_EFFORT", "high") or None)
