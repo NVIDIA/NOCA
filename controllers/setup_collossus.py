@@ -3,6 +3,8 @@
 Example usage of the Windows/Linux SSH Setup script.
 """
 
+from getpass import getpass
+
 from linux_ssh_setup import LinuxSSHSetup  # Replace with WindowsSSHSetup for Windows
 from windows_ssh_setup import WindowsSSHSetup
 
@@ -12,7 +14,7 @@ def main():
     # Configuration
     hostname = "hostname"  # Replace with your Windows machine IP
     username = "username"  # Replace with your username
-    password = "password"  # Replace with your password
+    password = getpass("SSH password: ")
     port = 22  # SSH port (default is 22)
 
     # Create setup instance

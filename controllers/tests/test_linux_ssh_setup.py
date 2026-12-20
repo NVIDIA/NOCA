@@ -1,8 +1,10 @@
 import importlib.util
+import io
 import sys
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -114,6 +116,101 @@ class _NullLogger:
 
     def error(self, *args, **kwargs):
         pass
+
+
+class CredentialSetupTests(unittest.TestCase):
+    def setUp(self):
+        self.module = load_module("linux_ssh_setup_credentials", LINUX_SSH_SETUP)
+        self.setup = FakeLinuxSSHSetup({}).impl
+        self.setup.logger = Mock()
+
+    def test_sudo_password_uses_stdin_without_terminal_echo(self):
+        password = "fixture's-ssh-password"
+        self.setup.password = password
+        stdin, stdout, stderr = Mock(), Mock(), Mock()
+        stdout.read.return_value = password.encode()
+        stdout.channel.recv_exit_status.return_value = 0
+        stderr.read.return_value = b""
+        client = Mock()
+        client.exec_command.side_effect = [
+            (None, io.BytesIO(b"1000\n"), None),
+            (stdin, stdout, stderr),
+        ]
+        self.setup.ssh_client = client
+        execute = self.module.LinuxSSHSetup.execute
+
+        self.assertEqual(execute(self.setup, "apt-get update"), (True, "<redacted>", ""))
+        client.exec_command.assert_called_with(
+            "sudo -S -p '' -- apt-get update", timeout=300, get_pty=False
+        )
+        stdin.write.assert_called_once_with(password + "\n")
+        stdin.channel.shutdown_write.assert_called_once()
+        self.assertNotIn(password, str(self.setup.logger.mock_calls))
+
+    def test_private_git_clone_keeps_token_out_of_command_and_origin_url(self):
+        self.setup.git_token = "fixture's-git-token"
+        self.setup.repo_url = "github.com/NVIDIA/NOCA.git"
+        self.setup.checkout_dir = "/tmp/checkout with spaces"
+        self.setup.execute = Mock(return_value=(True, "", ""))
+
+        self.assertTrue(self.setup._clone_repository())
+
+        args, options = self.setup.execute.call_args
+        self.assertNotIn(self.setup.git_token, args[0])
+        self.assertIn("clone -- https://github.com/NVIDIA/NOCA.git '/tmp/checkout with spaces'", args[0])
+        self.assertEqual(options["input_data"], self.setup.git_token + "\n")
+        self.assertFalse(options["use_sudo"])
+
+    def test_controller_configuration_filters_credentials_and_quotes_values(self):
+        self.setup.config = {
+            "GIT_TOKEN": "git-fixture",
+            "NVCF_API_KEY": "model-fixture",
+            "VNC_PASSWORD": "vnc-fixture",
+            "CLIENT_SECRET": "client-fixture",
+            "NOCA_SERVICE_AUTH_TOKEN_FILE": "/private/service token",
+            "BROWSER_DOWNLOADS_PATH": "/home/operator's downloads",
+        }
+        self.setup.execute = Mock(return_value=(True, "", ""))
+
+        with patch.dict("os.environ", {"NVCF_API_KEY": "environment-fixture"}):
+            self.assertTrue(self.module.LinuxSSHSetup.setup_environment_variables(self.setup))
+
+        args, options = self.setup.execute.call_args
+        self.assertNotIn("/etc/environment", args[0])
+        self.assertFalse(options["use_sudo"])
+        self.assertEqual(
+            options["input_data"],
+            "export NOCA_SERVICE_AUTH_TOKEN_FILE='/private/service token'\n"
+            "export BROWSER_DOWNLOADS_PATH='/home/operator'\"'\"'s downloads'\n",
+        )
+
+    def test_vnc_password_uses_private_input(self):
+        password = "vnc'fixture"
+        self.setup.execute = Mock(side_effect=[(True, "FOUND", ""), (True, "", "")])
+
+        self.assertTrue(self.setup._configure_vnc(password))
+
+        args, options = self.setup.execute.call_args
+        self.assertIn("vncpasswd -f", args[0])
+        self.assertNotIn(password, args[0])
+        self.assertEqual(options["input_data"], password + "\n")
+        self.assertFalse(options["use_sudo"])
+
+    def test_failed_private_command_does_not_report_remote_output(self):
+        stdin, stdout, stderr = Mock(), Mock(), Mock()
+        stdout.read.return_value = b"fixture-secret"
+        stdout.channel.recv_exit_status.return_value = 1
+        stderr.read.return_value = b"fixture-secret"
+        self.setup.ssh_client = Mock()
+        self.setup.ssh_client.exec_command.return_value = stdin, stdout, stderr
+
+        result = self.module.LinuxSSHSetup.execute(
+            self.setup, "cat", use_sudo=False, input_data="fixture-secret"
+        )
+
+        self.assertEqual(result, (False, "", "Private command failed with exit code 1"))
+        self.assertNotIn("fixture-secret", str(self.setup.logger.mock_calls))
+        self.setup.ssh_client.exec_command.assert_called_once_with("cat", timeout=300, get_pty=False)
 
 
 class ExistingVNCTests(unittest.TestCase):

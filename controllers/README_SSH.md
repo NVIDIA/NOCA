@@ -17,10 +17,15 @@ python linux_ssh_setup.py --help
 python windows_ssh_setup.py --help
 ```
 
-Both utilities take `ip`, `username`, and `password` positionally and accept
-`--port` (default 22). This interface exposes the password to the process argument
-list; use your own SSH session and the manual source commands below if you require
-key-based interactive access without a password argument.
+On Linux, run `python linux_ssh_setup.py <ip> <username>` and enter the SSH
+password at the hidden prompt. For automation, pass one password line from your
+secret source with `--password-stdin`. Add the verified target host key to your
+SSH known-hosts file before setup. The Linux utility rejects unknown host keys.
+Both utilities accept `--port` (default 22).
+
+The Windows utility still takes the password as a positional argument. For
+key-based access without a password argument, use your own SSH session and the
+manual source commands below.
 
 The utilities clone `NVIDIA/NOCA` into `TARGET_DIR`, then run setup from its
 `controllers/` subdirectory. `REPO_SUBDIR` selects that relative directory.
@@ -60,8 +65,17 @@ session; it does not start `run_executables.bat`.
 ### Linux
 
 The utility installs host packages and Python prerequisites, clones the checkout,
-runs `setup.sh` with privilege, and writes exported configuration to the controller
-source directory's `.env`. It also appends configured values to `/etc/environment`.
+runs `setup.sh` with privilege, and writes controller configuration to a
+user-owned `0600` `.env`. Set controller authentication and TLS through the
+file paths in [controller configuration](docs/configuration.md).
+The Git token is used only for cloning. The VNC password is sent to
+`vncpasswd` through stdin. The utility no longer forwards `NVCF_API_KEY` or
+edits `/etc/environment`.
+
+If you used an earlier version with credentials configured, review the target's
+`.env`, `/etc/environment`, Git remote URL, and any retained setup logs.
+Remove obsolete credential entries and rotate any secrets those files exposed.
+
 The later service startup uses the SSH user's session with `nohup`, rather than
 launching the GUI processes with sudo. Logs and PID files go under the controller
 source directory's `logs/`, using the controller names.
