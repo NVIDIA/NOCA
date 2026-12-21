@@ -252,7 +252,7 @@ func TestEnsureLinkedForTaskRepairsSandboxToolServersWithAuth(t *testing.T) {
 	}
 
 	linker := NewLinker(sandboxStore, vmStore, runtime)
-	if _, err := linker.EnsureLinkedForTask("sbx-1"); err != nil {
+	if _, err := linker.EnsureLinkedForTask(t.Context(), "sbx-1"); err != nil {
 		t.Fatalf("EnsureLinkedForTask() error = %v", err)
 	}
 
@@ -276,7 +276,7 @@ func TestEnsureLinkedForTaskRejectsMissingVMRecord(t *testing.T) {
 		t.Fatalf("UpsertSandbox() error = %v", err)
 	}
 
-	_, err := NewLinker(sandboxStore, vmStore, runtime).EnsureLinkedForTask("sbx-1")
+	_, err := NewLinker(sandboxStore, vmStore, runtime).EnsureLinkedForTask(t.Context(), "sbx-1")
 	if err == nil || !strings.Contains(err.Error(), "missing from the local VM registry") || !strings.Contains(err.Error(), "re-add") || !strings.Contains(err.Error(), "relink") {
 		t.Fatalf("EnsureLinkedForTask() error = %v, want re-add or relink guidance", err)
 	}
@@ -1119,4 +1119,47 @@ func assertVMPolicyHost(t *testing.T, runtime *fakeRuntime, host string) {
 			t.Fatalf("VM endpoint = %+v", endpoint)
 		}
 	}
+}
+
+func TestEnsureLinkedForTaskPropagatesCancellation(t *testing.T) {
+	for _, stage := range []string{"configuration", "relay"} {
+		t.Run(stage, func(t *testing.T) {
+			store := NewStore(filepath.Join(t.TempDir(), "sandboxes.yaml"))
+			machines := vm.NewFileStore(filepath.Join(t.TempDir(), "vms.yaml"))
+			if err := store.UpsertSandbox(Record{ID: "sandbox", AgentRuntime: sandboxpkg.RuntimeNative, LinkedVM: "vm", LinkedVMHost: "10.0.0.1"}); err != nil {
+				t.Fatal(err)
+			}
+			if err := machines.Upsert(vm.Record{ID: "vm", Address: "10.0.0.1", ServiceTransport: vm.ServiceTransportHTTPS}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer cancel()
+			runtime := linkingCancellationRuntime(t, ctx, stage)
+			linker := NewLinker(store, machines, runtime)
+			linker.ReconcileRelay = func(callCtx context.Context, _ Record) error {
+				if stage != "relay" || callCtx != ctx {
+					t.Fatal("relay did not receive operation context")
+				}
+				<-callCtx.Done()
+				return callCtx.Err()
+			}
+			if _, err := linker.EnsureLinkedForTask(ctx, "sandbox"); !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("linking error = %v, want deadline exceeded", err)
+			}
+		})
+	}
+}
+
+func linkingCancellationRuntime(t *testing.T, ctx context.Context, stage string) *fakeRuntime {
+	t.Helper()
+	return &fakeRuntime{runContextFunc: func(callCtx context.Context, _ ...string) (openshell.Result, error) {
+		if callCtx != ctx {
+			t.Fatal("configuration did not receive operation context")
+		}
+		if stage == "configuration" {
+			<-callCtx.Done()
+			return openshell.Result{}, callCtx.Err()
+		}
+		return openshell.Result{Stdout: `base_host = "10.0.0.1"`}, nil
+	}}
 }

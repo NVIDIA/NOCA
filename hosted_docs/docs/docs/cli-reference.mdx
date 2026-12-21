@@ -477,6 +477,20 @@ noca mcp remove <name> [flags]
 | --- | --- |
 | `--registry string` | Registry path (defaults to ~/.noca/mcp/servers.yaml) |
 
+## portal
+
+Start a local web portal for registered agent sandboxes. Inspect saved work, start or resume tasks, pause or stop tasks, answer questions, and approve or deny tool requests. Open the printed URL in your browser; keep this process running.
+
+```text
+nemocua portal [flags]
+```
+
+| Option | Meaning and default |
+| --- | --- |
+| `--listen string` | Loopback address for the portal (port 0 selects a free port) (default "127.0.0.1:0") |
+
+Local web portal for registered agents and task controls: start/resume, pause/stop, corrections, feedback, and tool approvals. Open the complete printed URL and keep the command running. Loopback addresses only. Uses the CLI's gateway and approval rules. Task states are persisted records, not executor health checks.
+
 ## router
 
 Manage the NOCA Model Router

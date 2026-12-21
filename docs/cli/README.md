@@ -138,12 +138,28 @@ noca router route list
 # Watch logs interactively
 noca sandbox log abc123
 
+# Monitor registered agents and manage their tasks in a local web portal
+nemocua portal
+
 # Or print persisted task events for native and Codex sandboxes
 noca task logs abc123 --task-id demo-task --limit 100
 
 # Tear down when done
 noca sandbox destroy abc123
 ```
+
+### Agent monitoring portal
+
+Run `nemocua portal` and open the complete URL printed by the command. Keep the
+process running. The portal shows registered agents, task history, plans, results,
+pending input, and events. Search and filter work across agents. Start, resume,
+pause, or stop tasks, answer questions, and approve or deny requested tools.
+It refreshes every 15 seconds and uses the same control rules as the CLI.
+
+Use `nemocua portal --listen 127.0.0.1:8087` for a fixed local port. The portal
+accepts only loopback addresses. Its printed URL grants access to saved task data;
+treat the link as a credential. See the
+[portal guide](../../hosted_docs/docs/docs/portal.mdx) for access and state limits.
 
 ### OpenShell Gateway Lifecycle
 

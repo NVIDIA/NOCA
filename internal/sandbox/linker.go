@@ -110,17 +110,17 @@ func (l *Linker) SuggestVM() (Suggestion, error) {
 	return Suggestion{}, fmt.Errorf("%w; unlink an existing sandbox or create another VM", ErrNoAvailableVMs)
 }
 
-func (l *Linker) EnsureLinkedForTask(sandboxID string) (Record, error) {
+func (l *Linker) EnsureLinkedForTask(ctx context.Context, sandboxID string) (Record, error) {
 	var record Record
-	err := withSandboxPolicyLock(context.Background(), sandboxID, func() error {
+	err := withSandboxPolicyLock(ctx, sandboxID, func() error {
 		var err error
-		record, err = l.ensureLinkedForTaskUnlocked(sandboxID)
+		record, err = l.ensureLinkedForTaskUnlocked(ctx, sandboxID)
 		return err
 	})
 	return record, err
 }
 
-func (l *Linker) ensureLinkedForTaskUnlocked(sandboxID string) (Record, error) {
+func (l *Linker) ensureLinkedForTaskUnlocked(ctx context.Context, sandboxID string) (Record, error) {
 	record, err := l.Sandboxes.GetSandbox(sandboxID)
 	if err != nil {
 		return Record{}, err
@@ -151,11 +151,11 @@ func (l *Linker) ensureLinkedForTaskUnlocked(sandboxID string) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	if err := l.setSandboxVMToolServers(context.Background(), runtime, sandboxID, *linkedVM); err != nil {
+	if err := l.setSandboxVMToolServers(ctx, runtime, sandboxID, *linkedVM); err != nil {
 		return Record{}, fmt.Errorf("repair sandbox %s tool-server host for linked VM %s: %w", sandboxID, record.LinkedVM, err)
 	}
 	if l.ReconcileRelay != nil {
-		if err := l.ReconcileRelay(context.Background(), record); err != nil {
+		if err := l.ReconcileRelay(ctx, record); err != nil {
 			return Record{}, err
 		}
 	}

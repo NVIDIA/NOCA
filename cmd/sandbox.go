@@ -530,7 +530,7 @@ type sandboxLinker interface {
 	Link(context.Context, string, string) (sandbox.LinkResult, error)
 	Unlink(context.Context, string) (sandbox.UnlinkResult, error)
 	SuggestVM() (sandbox.Suggestion, error)
-	EnsureLinkedForTask(string) (sandbox.Record, error)
+	EnsureLinkedForTask(context.Context, string) (sandbox.Record, error)
 }
 
 var newSandboxLinker = func() (sandboxLinker, error) {
