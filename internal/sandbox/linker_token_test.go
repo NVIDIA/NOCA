@@ -36,36 +36,9 @@ func (m memoryCredentials) Delete(_ context.Context, ref string) error {
 
 // The protected VM store is the Linux default and selects host-side delivery.
 func TestLinkerDeliversTokenFromHostWithProtectedStore(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	root := t.TempDir()
-	sandboxes := NewStore(filepath.Join(root, "sandboxes.yaml"))
-	if err := sandboxes.UpsertSandbox(Record{AgentRuntime: sandboxpkg.RuntimeNative, ID: "sbx", OpenShellObjectID: "object"}); err != nil {
-		t.Fatal(err)
-	}
-	vms := vm.NewFileStore(filepath.Join(root, "vms.yaml"))
-	vms.Secrets = &credentials.Store{Root: root, Backend: memoryCredentials{}}
-	if _, err := vms.Secrets.Configure(t.Context(), "secret-service"); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"a", "b"} {
-		if err := vms.Upsert(vm.Record{ServiceTransport: vm.ServiceTransportHTTPS, ID: "vm-" + name, DisplayName: "vm-" + name, Address: map[string]string{"a": "10.0.0.1", "b": "10.0.0.2"}[name], ServiceAuthToken: "token-" + name}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	sandboxes, vms := protectedLinkStores(t)
 	fail := ""
-	runtime := &fakeRuntime{runContextFunc: func(_ context.Context, args ...string) (openshell.Result, error) {
-		line := strings.Join(args, " ")
-		if strings.Contains(line, "token-a") || strings.Contains(line, "token-b") {
-			t.Error("token appeared in OpenShell arguments")
-		}
-		if fail != "" && strings.HasPrefix(line, fail) {
-			return openshell.Result{}, errors.New("exit status 1")
-		}
-		if strings.HasPrefix(line, "policy get") {
-			return policyCommandOutput("version: 1\nnetwork_policies: {}\n"), nil
-		}
-		return openshell.Result{Stdout: "NOCA_RUNTIME_CREDENTIAL_READY"}, nil
-	}}
+	runtime := credentialLinkRuntime(t, &fail)
 	stored := ""
 	linker := NewLinker(sandboxes, vms, runtime)
 	linker.DeliverToken = func(_ context.Context, record Record, token string) error {
@@ -118,4 +91,41 @@ func TestLinkerDeliversTokenFromHostWithProtectedStore(t *testing.T) {
 	if _, err := linker.Link(t.Context(), "sbx", "vm-a"); err == nil {
 		t.Fatal("linked without a host-side delivery")
 	}
+}
+
+func protectedLinkStores(t *testing.T) (*Store, *vm.Store) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	sandboxes := NewStore(filepath.Join(root, "sandboxes.yaml"))
+	if err := sandboxes.UpsertSandbox(Record{AgentRuntime: sandboxpkg.RuntimeNative, ID: "sbx", OpenShellObjectID: "object"}); err != nil {
+		t.Fatal(err)
+	}
+	vms := vm.NewFileStore(filepath.Join(root, "vms.yaml"))
+	vms.Secrets = &credentials.Store{Root: root, Backend: memoryCredentials{}}
+	if _, err := vms.Secrets.Configure(t.Context(), "secret-service"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b"} {
+		if err := vms.Upsert(vm.Record{ServiceTransport: vm.ServiceTransportHTTPS, ID: "vm-" + name, DisplayName: "vm-" + name, Address: map[string]string{"a": "10.0.0.1", "b": "10.0.0.2"}[name], ServiceAuthToken: "token-" + name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return sandboxes, vms
+}
+
+func credentialLinkRuntime(t *testing.T, fail *string) *fakeRuntime {
+	return &fakeRuntime{runContextFunc: func(_ context.Context, args ...string) (openshell.Result, error) {
+		line := strings.Join(args, " ")
+		if strings.Contains(line, "token-a") || strings.Contains(line, "token-b") {
+			t.Error("token appeared in OpenShell arguments")
+		}
+		if *fail != "" && strings.HasPrefix(line, *fail) {
+			return openshell.Result{}, errors.New("exit status 1")
+		}
+		if strings.HasPrefix(line, "policy get") {
+			return policyCommandOutput("version: 1\nnetwork_policies: {}\n"), nil
+		}
+		return openshell.Result{Stdout: "NOCA_RUNTIME_CREDENTIAL_READY"}, nil
+	}}
 }

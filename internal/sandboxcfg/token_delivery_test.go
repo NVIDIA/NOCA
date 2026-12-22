@@ -70,67 +70,95 @@ func TestDeliverServiceTokenUsesComputeIdentityAndStdin(t *testing.T) {
 
 type recordingRunner struct {
 	events *[]string
+	args   []string
 	result openshell.Result
 	err    error
 }
 
-func (r recordingRunner) Run(_ context.Context, args ...string) (openshell.Result, error) {
-	*r.events = append(*r.events, "config "+strings.Join(args, " "))
+func (r *recordingRunner) Run(_ context.Context, args ...string) (openshell.Result, error) {
+	*r.events = append(*r.events, "config")
+	r.args = args
 	return r.result, r.err
 }
 
 func TestSetSecureNativeServicesOrdersTokenAndConfig(t *testing.T) {
 	const token = "synthetic-service-token"
-	var events []string
-	deliver := func(_ context.Context, value string) error {
-		events = append(events, "token:"+value)
-		return nil
-	}
 	ready := openshell.Result{Stdout: "NOCA_RUNTIME_CREDENTIAL_READY\n"}
-	set := func(runner recordingRunner, deliver func(context.Context, string) error, value string) error {
-		return SetSecureNativeServices(context.Background(), runner, deliver, "sbx", "10.0.0.1", "Authorization", value, ServiceTLSCAPath)
-	}
-	order := func() []string {
-		var names []string
-		for _, event := range events {
-			names = append(names, strings.SplitN(event, " ", 2)[0])
-			if strings.HasPrefix(event, "config ") && strings.Contains(event, token) {
+	for _, tt := range []struct {
+		name          string
+		token         string
+		skipDelivery  bool
+		deliveryError error
+		configError   error
+		configStderr  string
+		wantError     bool
+		wantEvents    []string
+	}{
+		{name: "link", token: token, wantEvents: []string{"token:" + token, "config"}},
+		{name: "unlink", wantEvents: []string{"config", "token:"}},
+		{name: "missing delivery", token: token, skipDelivery: true, wantError: true},
+		{
+			name:          "delivery failed",
+			token:         token,
+			deliveryError: errors.New("no container"),
+			wantError:     true,
+			wantEvents:    []string{"token:" + token},
+		},
+		{
+			name:         "link config failed",
+			token:        token,
+			configError:  errors.New("exit 1"),
+			configStderr: "\x1b[2Kcredential_access_denied Linked OK\n",
+			wantError:    true,
+			wantEvents:   []string{"token:" + token, "config"},
+		},
+		{
+			name:        "unlink config failed",
+			configError: errors.New("exit 1"),
+			wantError:   true,
+			wantEvents:  []string{"config", "token:"},
+		},
+		{
+			name:         "config output remains private",
+			token:        token,
+			configError:  errors.New("exit 1"),
+			configStderr: "\x1b]0;title\aLinked OK",
+			wantError:    true,
+			wantEvents:   []string{"token:" + token, "config"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var events []string
+			deliver := func(_ context.Context, value string) error {
+				events = append(events, "token:"+value)
+				return tt.deliveryError
+			}
+			if tt.skipDelivery {
+				deliver = nil
+			}
+			runner := &recordingRunner{events: &events, result: ready, err: tt.configError}
+			runner.result.Stderr = tt.configStderr
+			err := SetSecureNativeServices(t.Context(), runner, deliver, "sbx", "10.0.0.1", "Authorization", tt.token, ServiceTLSCAPath)
+			if (err != nil) != tt.wantError {
+				t.Fatalf("error = %v, want error: %t", err, tt.wantError)
+			}
+			if !slices.Equal(events, tt.wantEvents) {
+				t.Fatalf("events = %v, want %v", events, tt.wantEvents)
+			}
+			if strings.Contains(strings.Join(runner.args, " "), token) {
 				t.Fatal("token appeared in sandbox exec arguments")
 			}
-		}
-		events = nil
-		return names
+			assertCredentialConfigErrorRedacted(t, err)
+		})
 	}
-	if err := set(recordingRunner{events: &events, result: ready}, deliver, token); err != nil {
-		t.Fatal(err)
+}
+
+func assertCredentialConfigErrorRedacted(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		return
 	}
-	if got := order(); !slices.Equal(got, []string{"token:" + token, "config"}) {
-		t.Fatalf("link order = %v", got)
-	}
-	// Unlink stops the agent using the token before removing it.
-	if err := set(recordingRunner{events: &events, result: ready}, deliver, ""); err != nil {
-		t.Fatal(err)
-	}
-	if got := order(); !slices.Equal(got, []string{"config", "token:"}) {
-		t.Fatalf("unlink order = %v", got)
-	}
-	if err := set(recordingRunner{events: &events}, nil, token); err == nil || len(events) != 0 {
-		t.Fatal("linked without a host-side delivery")
-	}
-	refuse := func(context.Context, string) error { return errors.New("no container") }
-	if err := set(recordingRunner{events: &events, result: ready}, refuse, token); err == nil || len(events) != 0 {
-		t.Fatal("changed the config after delivery failed")
-	}
-	failed := recordingRunner{events: &events, result: openshell.Result{Stderr: "\x1b[2Kcredential_access_denied Linked OK\n"}, err: errors.New("exit 1")}
-	if err := set(failed, deliver, token); err == nil || strings.Contains(err.Error(), "credential_access_denied") {
-		t.Fatalf("config failure reason = %v", err)
-	}
-	events = nil
-	if err := set(failed, deliver, ""); err == nil || !slices.Equal(order(), []string{"config", "token:"}) {
-		t.Fatal("a refused config change kept the token in the sandbox")
-	}
-	failed.result.Stderr = "\x1b]0;title\aLinked OK"
-	if err := set(failed, deliver, token); err == nil || strings.ContainsAny(err.Error(), "\x1b\a") || strings.Contains(err.Error(), "Linked OK") {
+	if message := err.Error(); strings.ContainsAny(message, "\x1b\a") || strings.Contains(message, "Linked OK") || strings.Contains(message, "credential_access_denied") {
 		t.Fatalf("sandbox text reached the error: %q", err)
 	}
 }
