@@ -12,8 +12,8 @@ This checklist applies to the current GitHub migration branch. Completed items d
 ## Ownership and governance
 
 - [x] Import community policies and GitHub issue and pull-request templates.
-- [ ] Confirm named maintainers and GitHub handles in `MAINTAINERS.md`.
-- [ ] Add `.github/CODEOWNERS` after teams and ownership paths are confirmed.
+- [x] Confirm named maintainers and GitHub handles in `MAINTAINERS.md`.
+- [x] Add `.github/CODEOWNERS` after teams and ownership paths are confirmed.
 - [ ] Configure branch protection, required checks, external pull-request restrictions, and review permissions.
 - [ ] Confirm the public repository URL, description, topics, and support policy.
 
