@@ -482,7 +482,7 @@ var newVMManager = func() vmManager {
 	manager.SandboxLinkStore = sandboxLinkStoreAdapter{store: sandbox.NewStore(config.SandboxesPath())}
 	manager.UnlinkSandbox = func(ctx context.Context, sandboxID string) error {
 		linker := buildSandboxLinker(manager.Store)
-		_, err := linker.Unlink(ctx, sandboxID)
+		_, err := unlinkSandboxWithGatewayLock(ctx, linker, sandboxID)
 		return err
 	}
 	return manager

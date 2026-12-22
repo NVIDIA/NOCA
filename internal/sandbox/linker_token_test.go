@@ -129,3 +129,56 @@ func credentialLinkRuntime(t *testing.T, fail *string) *fakeRuntime {
 		return openshell.Result{Stdout: "NOCA_RUNTIME_CREDENTIAL_READY"}, nil
 	}}
 }
+
+func TestProtectedUnlinkKeepsLinkUntilCleanupCompletes(t *testing.T) {
+	sandboxes, vms := protectedLinkStores(t)
+	fail := ""
+	runtime := credentialLinkRuntime(t, &fail)
+	linker := NewLinker(sandboxes, vms, runtime)
+	interrupted := errors.New("Docker connection lost")
+	var deliveryErr error
+	linker.DeliverToken = func(_ context.Context, record Record, token string) error {
+		if record.OpenShellObjectID != "object" {
+			t.Fatalf("unexpected sandbox object ID: %q", record.OpenShellObjectID)
+		}
+		if token == "" {
+			assertProtectedSandboxVM(t, sandboxes, "vm-a")
+		}
+		return deliveryErr
+	}
+	if _, err := linker.Link(t.Context(), "sbx", "vm-a"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The command loses Docker after updating the config. Rollback also needs
+	// Docker, so the registry must retain the original link for another attempt.
+	deliveryErr = interrupted
+	if _, err := linker.Unlink(t.Context(), "sbx"); !errors.Is(err, interrupted) {
+		t.Fatalf("unlink error = %v, want %v", err, interrupted)
+	}
+	assertProtectedSandboxVM(t, sandboxes, "vm-a")
+
+	deliveryErr = nil
+	baseRun := runtime.runContextFunc
+	runtime.runContextFunc = func(ctx context.Context, args ...string) (openshell.Result, error) {
+		if strings.HasPrefix(strings.Join(args, " "), "policy get") {
+			assertProtectedSandboxVM(t, sandboxes, "vm-a")
+		}
+		return baseRun(ctx, args...)
+	}
+	if _, err := linker.Unlink(t.Context(), "sbx"); err != nil {
+		t.Fatal(err)
+	}
+	assertProtectedSandboxVM(t, sandboxes, "")
+}
+
+func assertProtectedSandboxVM(t *testing.T, store *Store, want string) {
+	t.Helper()
+	record, err := store.GetSandbox("sbx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.LinkedVM != want {
+		t.Fatalf("sandbox linked VM = %q, want %q", record.LinkedVM, want)
+	}
+}

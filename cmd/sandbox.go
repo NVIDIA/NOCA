@@ -799,12 +799,22 @@ func runSandboxUnlink(ctx context.Context, stdout io.Writer, sandboxID string) e
 	if err != nil {
 		return err
 	}
-	result, err := linker.Unlink(ctx, sandboxID)
+	result, err := unlinkSandboxWithGatewayLock(ctx, linker, sandboxID)
 	if err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(stdout, "Unlinked sandbox %s from VM %s (%s)\n", result.Sandbox.ID, result.PreviousVM.DisplayName, result.PreviousVM.Address)
 	return err
+}
+
+func unlinkSandboxWithGatewayLock(ctx context.Context, linker sandboxLinker, sandboxID string) (sandbox.UnlinkResult, error) {
+	var result sandbox.UnlinkResult
+	err := withGatewayMutation(ctx, func() error {
+		var err error
+		result, err = linker.Unlink(ctx, sandboxID)
+		return err
+	})
+	return result, err
 }
 
 func runSandboxTools(ctx context.Context, stdout io.Writer, target string) error {

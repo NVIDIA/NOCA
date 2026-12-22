@@ -267,18 +267,20 @@ func (op linkOperation) restoreRecord() error {
 }
 
 func (op linkOperation) rollback(ctx context.Context) error {
+	runtimeErr := op.rollbackRuntime(ctx)
+	if err := op.restoreRecord(); err != nil {
+		return errors.Join(runtimeErr, fmt.Errorf("restore sandbox link record: %w", err))
+	}
+	return runtimeErr
+}
+
+func (op linkOperation) rollbackRuntime(ctx context.Context) error {
 	recovery, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	// Re-upload the previous VM's CA as well as restoring its host and auth.
-	// Attempt both restorations even if one fails, and report every failure.
-	var failures []error
 	if err := op.restoreToolServers(recovery); err != nil {
-		failures = append(failures, fmt.Errorf("restore previous VM CA and service configuration: %w", err))
+		return fmt.Errorf("restore previous VM CA and service configuration: %w", err)
 	}
-	if err := op.restoreRecord(); err != nil {
-		failures = append(failures, fmt.Errorf("restore sandbox link record: %w", err))
-	}
-	return errors.Join(failures...)
+	return nil
 }
 
 func (op linkOperation) restoreToolServers(ctx context.Context) error {
@@ -340,19 +342,21 @@ func (l *Linker) unlinkUnlocked(ctx context.Context, sandboxID string) (UnlinkRe
 	previousVM := vmRecords[vmIndex]
 	op := linkOperation{linker: l, runtime: runtime, vmRecords: vmRecords, oldSandbox: oldSandbox}
 
+	if err := l.setSandboxToolServers(ctx, runtime, oldSandbox, defaultToolServerBaseHost, "", ""); err != nil {
+		return UnlinkResult{}, joinLinkRollbackError(err, op.rollbackRuntime(ctx))
+	}
+	if err := l.removeSandboxVMPolicy(ctx, runtime, sandboxID, previousVM.Address); err != nil {
+		return UnlinkResult{}, joinLinkRollbackError(err, op.rollbackRuntime(ctx))
+	}
+
+	// Keep the original VM and sandbox identity in the registry until cleanup
+	// succeeds so an interrupted unlink can be retried, including by VM removal.
 	sandboxRecord.LinkedVM = ""
 	sandboxRecord.LinkedVMHost = ""
 	sandboxRecord.LinkedAt = time.Time{}
 	sandboxRecord.LastRefreshAt = time.Now()
-
 	if err := l.Sandboxes.UpsertSandbox(sandboxRecord); err != nil {
-		return UnlinkResult{}, err
-	}
-	if err := l.setSandboxToolServers(ctx, runtime, oldSandbox, defaultToolServerBaseHost, "", ""); err != nil {
-		return UnlinkResult{}, joinLinkRollbackError(err, op.rollback(ctx))
-	}
-	if err := l.removeSandboxVMPolicy(ctx, runtime, sandboxID, previousVM.Address); err != nil {
-		return UnlinkResult{}, joinLinkRollbackError(err, op.rollback(ctx))
+		return UnlinkResult{}, fmt.Errorf("save sandbox unlink; retry unlink: %w", err)
 	}
 
 	if l.ReconcileRelay != nil {
