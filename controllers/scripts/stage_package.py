@@ -31,7 +31,7 @@ HELPERS = {
 
 def collect_notices(output):
     entries = []
-    records = []
+    records = {}
     text = ["NOCA controllers third-party attribution\n",
             "Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.\n",
             "Scope: available build-environment notices, not a complete binary SBOM.\n",
@@ -42,10 +42,13 @@ def collect_notices(output):
         expression = dist.metadata.get("License-Expression") or dist.metadata.get("License") or ""
         if not expression or len(expression) > 200 or "\n" in expression:
             expression = "; ".join(v.removeprefix("License :: ") for v in dist.metadata.get_all("Classifier", []) if v.startswith("License :: "))
-        files = []
+        files = set()
         for item in dist.files or []:
-            parts = Path(str(item)).parts
-            if not (LEGAL.match(Path(str(item)).name) or any(p.lower() in ("licenses", "licences") for p in parts)):
+            member = Path(str(item))
+            parts = member.parts
+            if "__pycache__" in parts or member.suffix.lower() in (".pyc", ".pyo"):
+                continue
+            if not (LEGAL.match(member.name) or any(p.lower() in ("licenses", "licences") for p in parts)):
                 continue
             source = Path(dist.locate_file(item))
             if not source.is_file():
@@ -53,24 +56,29 @@ def collect_notices(output):
             # Use a safe local layout even when wheel RECORD paths contain ../.
             safe_name = re.sub(r"[^A-Za-z0-9_.@-]", "_", name + "@" + version)
             relative = Path("third_party/licenses") / safe_name / str(item).replace("..", "_parent_").lstrip("/\\")
+            location = str(relative)
+            files.add(location)
+            data = source.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            if location in records:
+                if records[location]["sha256"] != digest:
+                    raise ValueError(f"Conflicting source notices for {location}")
+                continue
             target = output / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            data = source.read_bytes()
             target.write_bytes(data)
-            files.append(str(relative))
-            records.append({"package": name, "version": version, "path": str(relative),
-                            "sha256": hashlib.sha256(data).hexdigest()})
+            records[location] = {"package": name, "version": version, "path": location, "sha256": digest}
             text.extend([f"\n{'=' * 72}\n{name} {version}: {item}\n{'=' * 72}\n",
                          data.decode("utf-8", errors="replace"), "\n"])
         entries.append({"Package": name, "Version": version, "LicenseDeclaration": expression or "Review required: no license declaration",
-                        "LicenseFileLocation": "; ".join(files), "Scope": "Build environment; runtime presence and full source delivery need release review"})
+                        "LicenseFileLocation": "; ".join(sorted(files)), "Scope": "Build environment; runtime presence and full source delivery need release review"})
     directory = output / "third_party"
     directory.mkdir(exist_ok=True)
     with (directory / "SUMMARY.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(entries[0]) if entries else [], lineterminator="\n")
         writer.writeheader()
         writer.writerows(entries)
-    (directory / "LICENSE_SOURCES.json").write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8")
+    (directory / "LICENSE_SOURCES.json").write_text(json.dumps(list(records.values()), indent=2) + "\n", encoding="utf-8")
     (output / "THIRD-PARTY.txt").write_text("".join(text), encoding="utf-8")
 
 

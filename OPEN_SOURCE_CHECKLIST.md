@@ -7,7 +7,7 @@ This checklist applies to the current GitHub migration branch. Completed items d
 - [x] Import the latest `main-ax` tracked-file snapshot into `controllers/`, with source provenance, renamed component packages, and SPDX sidecars.
 - [x] Add GitHub tests and manual native Linux/Windows build workflows; retain TLS, authentication, and signed manifest compatibility.
 - [x] Include first-party notices and available dependency attribution in staged controller packages.
-- [ ] Complete new binary inventories, corresponding-source delivery, upstream notice corrections, applicable replacement/relinking rights, and release approval before publishing migrated controller binaries.
+- [x] Complete new binary inventories, corresponding-source delivery, upstream notice corrections, applicable replacement/relinking rights, and release approval before publishing migrated controller binaries. See the [v0.0.1 controller release evidence](third_party/inventories/controllers/V0.0.1_RELEASE_REVIEW.md).
 
 ## Ownership and governance
 
