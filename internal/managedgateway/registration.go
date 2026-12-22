@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+package managedgateway
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+
+	"github.com/NVIDIA/NOCA/internal/credentials"
+	"github.com/NVIDIA/NOCA/internal/openshell"
+)
+
+type registrationRuntime interface {
+	RunWithEnv(context.Context, map[string]string, ...string) (openshell.Result, error)
+}
+
+// AddRegistration imports the managed registration without changing the user's
+// active gateway. OpenShell's gateway add always selects its new registration,
+// so run it in an isolated config directory and publish only the registration.
+func AddRegistration(ctx context.Context, v Manifest, rt registrationRuntime, store *credentials.Store) error {
+	target, err := registrationUserPath(v)
+	if err != nil {
+		return err
+	}
+	secure := RegistrationProtected(v)
+	var root string
+	if secure {
+		root, err = RegistrationConfigDirectory(v)
+	} else {
+		// Keep the temporary directory on the destination filesystem so that
+		// publishing the registration is an atomic rename.
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		root, err = os.MkdirTemp(filepath.Dir(target), ".noca-registration-")
+		if err == nil {
+			defer func() { _ = os.RemoveAll(root) }()
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := rt.RunWithEnv(ctx, map[string]string{
+		"OPENSHELL_LOCAL_TLS_DIR": v.TLSDir,
+		"XDG_CONFIG_HOME":         root,
+	}, "gateway", "add", v.Endpoint, "--local", "--name", v.Name); err != nil {
+		return err
+	}
+	if secure {
+		return PersistRegistration(ctx, v, store)
+	}
+	return os.Rename(filepath.Join(root, "openshell", "gateways", v.Name), target)
+}

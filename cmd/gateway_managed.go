@@ -173,32 +173,15 @@ func ensureRegistration(ctx context.Context, rt managedRuntime, m *managedgatewa
 	if err != nil {
 		return err
 	}
-	if found, err := selectExistingRegistration(ctx, rt, *m, regs); found || err != nil {
+	if found, err := validateExistingRegistration(*m, regs); found || err != nil {
 		return err
 	}
 
-	environment := map[string]string{"OPENSHELL_LOCAL_TLS_DIR": m.TLSDir}
-	if secure {
-		root, err := managedgateway.RegistrationConfigDirectory(*m)
-		if err != nil {
-			return err
-		}
-		environment["XDG_CONFIG_HOME"] = root
-	}
-	if _, err = rt.RunWithEnv(ctx, environment, "gateway", "add", m.Endpoint, "--local", "--name", m.Name); err != nil {
+	if err := managedgateway.AddRegistration(ctx, *m, rt, store); err != nil {
 		return err
-	}
-	if secure {
-		if err := managedgateway.PersistRegistration(ctx, *m, store); err != nil {
-			return err
-		}
 	}
 	m.RegistrationCreated = true
-	if err := saveGatewayManifest(*m); err != nil {
-		return err
-	}
-	_, err = rt.Run(ctx, "gateway", "select", m.Name)
-	return err
+	return saveGatewayManifest(*m)
 }
 
 func listGatewayRegistrations(ctx context.Context, rt gatewayCommandRunner) ([]gatewayRegistration, error) {
@@ -292,6 +275,9 @@ func selectManagedGateway(ctx context.Context, stdout io.Writer, name string) er
 		return err
 	}
 	if err := ensureRegistration(ctx, rt, &m); err != nil {
+		return err
+	}
+	if _, err := rt.Run(ctx, "gateway", "select", m.Name); err != nil {
 		return err
 	}
 	if wantJSON() {
@@ -822,14 +808,13 @@ func parseLiveSandboxes(raw string) ([]liveSandboxIdentity, error) {
 	return items, nil
 }
 
-func selectExistingRegistration(ctx context.Context, rt managedRuntime, m managedgateway.Manifest, regs []gatewayRegistration) (bool, error) {
+func validateExistingRegistration(m managedgateway.Manifest, regs []gatewayRegistration) (bool, error) {
 	for _, reg := range regs {
 		if reg.Name == m.Name {
 			if reg.Endpoint != m.Endpoint {
 				return true, fmt.Errorf("gateway registration %q points to %s, want %s", m.Name, reg.Endpoint, m.Endpoint)
 			}
-			_, err := rt.Run(ctx, "gateway", "select", m.Name)
-			return true, err
+			return true, nil
 		}
 	}
 	return false, nil

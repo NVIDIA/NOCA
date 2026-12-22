@@ -277,10 +277,10 @@ After service initiation, the manifest is saved as `running`, but the top-level 
 NOCA lists OpenShell registrations in JSON and reconciles only the manifest name:
 
 - if that name exists at a different endpoint, start fails with registration drift;
-- if it exists at the expected endpoint, NOCA selects it;
-- if absent, NOCA adds the exact loopback endpoint as a local registration using `OPENSHELL_LOCAL_TLS_DIR=<manifest tls_dir>`, records `registration_created: true`, saves the manifest, and selects it.
+- if it exists at the expected endpoint, NOCA preserves it without changing the active selection;
+- if absent, NOCA adds the exact loopback endpoint as a local registration using `OPENSHELL_LOCAL_TLS_DIR=<manifest tls_dir>` and an isolated `XDG_CONFIG_HOME`, publishes only the registration, records `registration_created: true`, and saves the manifest.
 
-Unrelated registrations are neither adopted nor deleted. First start does select the managed registration because OpenShell registration is part of initial setup. Later NOCA operations still do not rely on that active selection.
+NOCA always uses its own manifest-bound gateway; it never falls back to the default gateway selected for separate `openshell` commands. It neither adopts nor deletes unrelated registrations. Starting or restarting NOCA does not change the default used by those separate commands; an unset default remains unset. The isolated import contains upstream `gateway add`'s implicit selection.
 
 Readiness is polled every 500 milliseconds for at most 45 seconds by invoking OpenShell with explicit `--gateway <manifest-name> --gateway-endpoint <manifest-endpoint>`. Start succeeds only when status is `connected`, authentication is `authenticated`, and the reported version normalizes to exactly `0.1.4`. The top-level command then saves lifecycle `running` again and renders its success contract.
 
@@ -411,7 +411,7 @@ The JSON stop contract reports the same gateway/server/ownership with `status` a
 2. rejects old manifest schemas and reconciles exclusive ownership;
 3. validates the existing credential set;
 4. starts the exact recorded service or verified fallback;
-5. repairs/selects the exact registration;
+5. repairs the exact registration while preserving the user's OpenShell selection;
 6. waits for the same endpoint to report connected at `v0.1.4`;
 7. saves lifecycle `running`.
 
