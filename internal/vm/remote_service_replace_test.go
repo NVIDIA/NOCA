@@ -46,13 +46,14 @@ func testSecureReplacementSelection(t *testing.T, current string) {
 	if !attempted || len(inspected) != len(want) {
 		t.Fatalf("inspection mismatch: %v", inspected)
 	}
-	for _, unit := range want {
-		if !strings.Contains(stop, shellQuote(unit)) {
-			t.Fatalf("missing unit %s in stop command", unit)
-		}
+	for index, unit := range want {
+		want[index] = shellQuote(unit)
 	}
-	if strings.Contains(stop, "--no-block") {
-		t.Fatal("stop must wait for systemd")
+	if !strings.HasPrefix(stop, "set -eu\nsudo -n systemctl stop "+strings.Join(want, " ")+"\n") {
+		t.Fatal("stop must wait for exactly the selected units")
+	}
+	if !strings.HasSuffix(stop, "\nsudo -n systemctl disable "+strings.Join(want, " ")) {
+		t.Fatal("replaced units must not start again at boot")
 	}
 }
 
@@ -95,7 +96,7 @@ func TestSecureReplacementStopScriptWaitsAndRejectsFailedStops(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell fixture")
 	}
-	for _, scenario := range []string{"success", "stop-failure", "still-active"} {
+	for _, scenario := range []string{"success", "stop-failure", "still-active", "disable-failure"} {
 		t.Run(scenario, func(t *testing.T) { testSecureStopScript(t, scenario) })
 	}
 }
@@ -113,6 +114,11 @@ stop)
 show)
  test -f "$STOP_DONE" || exit 2
  if [ "$STOP_CASE" = still-active ]; then echo active; else echo inactive; fi
+ ;;
+disable)
+ touch "$STOP_DONE.disable-attempted"
+ test -f "$STOP_DONE" || exit 2
+ [ "$STOP_CASE" != disable-failure ] || exit 4
  ;;
 esac
 `
@@ -137,6 +143,11 @@ esac
 	attempted, err := installer.stopSecureLinuxReplacement(t.Context(), &fakeSSHClient{}, linuxARM64ServicePlatform, linuxServiceInstallRoot+"/dev-1.2.3", nil)
 	if !attempted || (err != nil) != (scenario != "success") {
 		t.Fatalf("scenario %s attempted=%v err=%v", scenario, attempted, err)
+	}
+	_, disableErr := os.Stat(filepath.Join(directory, "stopped.disable-attempted"))
+	wantDisable := scenario == "success" || scenario == "disable-failure"
+	if (disableErr == nil) != wantDisable {
+		t.Fatalf("scenario %s: unexpected boot disable attempt: %v", scenario, disableErr)
 	}
 }
 
@@ -255,6 +266,9 @@ func replacementSelectionCommands(current string, inspected *[]string, stop *str
 			}
 			return "loaded", nil
 		}
+		if strings.HasPrefix(command, "if [ -f ") {
+			return "", nil
+		}
 		*stop = command
 		if strings.Contains(command, "NOCA_SERVICES_STOPPED=true") {
 			return "NOCA_SERVICES_STOPPED=true", nil
@@ -298,6 +312,8 @@ func TestSecureReplacementStopsOldUnitWhenDestinationIsNew(t *testing.T) {
 			}
 			legacyStopped = true
 			return "NOCA_SERVICES_STOPPED=true", nil
+		case strings.HasPrefix(command, "if [ -f "):
+			return "", nil
 		default:
 			stop = command
 			return "", nil
@@ -315,7 +331,7 @@ func TestSecureReplacementStopsOldUnitWhenDestinationIsNew(t *testing.T) {
 func TestLinuxReplacementStopsLegacyBeforeExtraction(t *testing.T) {
 	for _, secure := range []bool{false, true} {
 		for _, current := range []string{"", "dev-1.2.3", "1.0.0"} {
-			for _, outcome := range []string{"stopped", "stop-error", "unconfirmed"} {
+			for _, outcome := range []string{"stopped", "stop-error", "unconfirmed", "disable-error"} {
 				t.Run(fmt.Sprintf("secure=%t/current=%s/%s", secure, current, outcome), func(t *testing.T) {
 					testLinuxLegacyReplacement(t, secure, current, outcome)
 				})
@@ -330,6 +346,8 @@ func testLinuxLegacyReplacement(t *testing.T, secure bool, current, outcome stri
 	marker, pending := legacyReplacementStageFixture(current, destination)
 	extracted := false
 	stopAttempts := 0
+	disableAttempts := 0
+	disableErrors := map[string]error{"disable-error": errors.New("disable failed")}
 	extractErr := errors.New("stop fixture after extraction begins")
 	installer := RemoteServiceInstaller{
 		UploadArchive: func(context.Context, sshClient, string, string) error { return nil },
@@ -341,10 +359,13 @@ func testLinuxLegacyReplacement(t *testing.T, secure bool, current, outcome stri
 				return marker, nil
 			case strings.Contains(command, "--property=LoadState"):
 				return "not-found", nil
+			case strings.HasPrefix(command, "if [ -f "):
+				disableAttempts++
+				return "", disableErrors[outcome]
 			case command == "extract-package":
 				extracted = true
-				if len(pending) != 0 {
-					t.Fatalf("extraction began before stopping legacy stages: %v", pending)
+				if len(pending) != 0 || disableAttempts != stopAttempts {
+					t.Fatalf("extraction began before stopping stages and retiring their units: pending=%v stops=%d disables=%d", pending, stopAttempts, disableAttempts)
 				}
 				return "", extractErr
 			case len(pending) > 0 && command == linuxServiceStopCommand(pending[0]):
@@ -371,6 +392,56 @@ func testLinuxLegacyReplacement(t *testing.T, secure bool, current, outcome stri
 	}
 	if extracted != (outcome == "stopped") || errors.Is(err, extractErr) != extracted {
 		t.Fatalf("incorrect extraction boundary for %s: extracted=%t err=%v", outcome, extracted, err)
+	}
+}
+
+func TestNonSecureReplacementDisablesOnlyInstalledUnits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	for _, scenario := range []string{"absent", "installed", "disable-failure"} {
+		t.Run(scenario, func(t *testing.T) { testNonSecureReplacementDisable(t, scenario) })
+	}
+}
+
+func testNonSecureReplacementDisable(t *testing.T, scenario string) {
+	t.Helper()
+	stage := linuxServiceInstallRoot + "/1.0.0"
+	unit := secureLinuxUnit(stage)
+	directory := t.TempDir()
+	if scenario != "absent" {
+		if err := os.WriteFile(filepath.Join(directory, unit), []byte("test unit"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var output string
+	installer := RemoteServiceInstaller{RunCommand: func(_ context.Context, _ sshClient, command string) (string, error) {
+		if strings.Contains(command, "cat --") {
+			return "", nil
+		}
+		if command == linuxServiceStopCommand(stage) {
+			return "NOCA_SERVICES_STOPPED=true", nil
+		}
+		// Run the retirement command against a temporary unit directory, with
+		// no privilege escalation or changes to the host's actual systemd units.
+		fixture := `sudo() { shift; "$@"; }
+systemctl() { echo "$*"; [ "$DISABLE_CASE" != disable-failure ]; }
+`
+		command = strings.ReplaceAll(command, "/etc/systemd/system", directory)
+		cmd := exec.Command("sh", "-c", fixture+command)
+		cmd.Env = append(os.Environ(), "DISABLE_CASE="+scenario)
+		raw, err := cmd.CombinedOutput()
+		output = string(raw)
+		return output, err
+	}}
+	opts := InstallOptions{SecureCredentials: false, Package: ServicePackageRef{Platform: linuxARM64ServicePlatform}}
+	attempted, err := installer.stopServicesForInstall(t.Context(), &fakeSSHClient{}, opts, stage)
+	want := "disable " + unit + "\n"
+	if scenario == "absent" {
+		want = ""
+	}
+	if !attempted || output != want || (err != nil) != (scenario == "disable-failure") {
+		t.Fatalf("attempted=%t output=%q err=%v; want output=%q", attempted, output, err, want)
 	}
 }
 

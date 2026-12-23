@@ -74,7 +74,10 @@ func (i RemoteServiceInstaller) stopSecureLinuxReplacement(ctx context.Context, 
 	command := "set -eu\nsudo -n systemctl stop " + strings.Join(units, " ") + "\n" +
 		"for unit in " + strings.Join(units, " ") + "; do\n" +
 		" state=$(sudo -n systemctl show --property=ActiveState --value \"$unit\")\n" +
-		" case \"$state\" in inactive|failed) ;; *) exit 1 ;; esac\ndone"
+		" case \"$state\" in inactive|failed) ;; *) exit 1 ;; esac\ndone\n" +
+		// Retired versions must not compete for the same ports after a reboot.
+		// Installation re-enables only the destination unit after replacement.
+		"sudo -n systemctl disable " + strings.Join(units, " ")
 	if _, err := i.runCommand()(ctx, client, command); err != nil {
 		return true, fmt.Errorf("stop managed controller units before replacement: %w", err)
 	}
@@ -89,6 +92,13 @@ func (i RemoteServiceInstaller) stopLegacyLinuxReplacement(ctx context.Context, 
 		stage := stages[index]
 		if err := i.stopLinuxServices(ctx, client, stage); err != nil {
 			return true, fmt.Errorf("stop legacy controllers in %s before replacement: %w", stage, err)
+		}
+		// A non-secure install can replace a systemd-managed deployment. Retire
+		// its boot registration here, without changing ordinary service stops.
+		unit := secureLinuxUnit(stage)
+		command := "if [ -f " + shellQuote("/etc/systemd/system/"+unit) + " ]; then sudo -n systemctl disable " + shellQuote(unit) + "; fi"
+		if _, err := i.runCommand()(ctx, client, command); err != nil {
+			return true, fmt.Errorf("disable controller unit %s before replacement: %w", unit, err)
 		}
 	}
 	return len(stages) > 0, nil
