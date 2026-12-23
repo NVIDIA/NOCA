@@ -142,15 +142,24 @@ func writeRegistrationFixture(t *testing.T, path, value string) {
 }
 
 func TestPublishRegistrationPreservesExistingMetadata(t *testing.T) {
-	root := t.TempDir()
-	source, target := filepath.Join(root, "import"), filepath.Join(root, "existing")
-	writeRegistrationFixture(t, filepath.Join(source, "metadata.json"), "new")
-	writeRegistrationFixture(t, filepath.Join(target, "metadata.json"), "existing")
-	if err := publishRegistration(source, target); err == nil {
-		t.Fatal("publication replaced an existing registration")
+	for name, metadata := range map[string]string{
+		"valid":        `{"name":"existing","gateway_endpoint":"http://127.0.0.1:9","is_remote":false,"gateway_port":0,"auth_mode":"plaintext"}`,
+		"malformed":    `{"name":`,
+		"wrong schema": `{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			source, target := filepath.Join(root, "import"), filepath.Join(root, "existing")
+			writeRegistrationFixture(t, filepath.Join(source, "metadata.json"), "new")
+			writeRegistrationFixture(t, filepath.Join(target, "metadata.json"), metadata)
+			err := publishRegistration(source, target)
+			if err == nil || !strings.Contains(err.Error(), target) || !strings.Contains(err.Error(), "move it aside") {
+				t.Fatalf("expected an error identifying the directory and cleanup, got %v", err)
+			}
+			assertRegistrationFile(t, filepath.Join(source, "metadata.json"), "new", false)
+			assertRegistrationFile(t, filepath.Join(target, "metadata.json"), metadata, false)
+		})
 	}
-	assertRegistrationFile(t, filepath.Join(source, "metadata.json"), "new", false)
-	assertRegistrationFile(t, filepath.Join(target, "metadata.json"), "existing", false)
 }
 
 func TestPublishRegistrationDoesNotReplaceSymlink(t *testing.T) {

@@ -5,6 +5,7 @@ package managedgateway
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -63,6 +64,8 @@ func publishRegistration(source, target string) error {
 			if err := os.RemoveAll(target); err != nil {
 				return err
 			}
+		} else if err == nil {
+			return fmt.Errorf("gateway registration directory %q already contains metadata.json; inspect this directory and, if stale, move it aside before retrying", target)
 		}
 	}
 	return os.Rename(source, target)
