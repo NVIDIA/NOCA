@@ -125,7 +125,7 @@ def archived_executables(archive, names):
 
 def wheel_components(bundle, member):
     """Read component versions from bundled wheel SBOMs supplied by upstream."""
-    if not member.endswith(".dist-info/sboms/sbom.json"):
+    if not member.replace("\\", "/").endswith(".dist-info/sboms/sbom.json"):
         return ()
     sbom = json.loads(bundle.extract(member))
     if sbom.get("bomFormat") != "CycloneDX":
@@ -196,7 +196,7 @@ def add_executable(document, packages, path, work, names, owners, executable_has
         source = Path(source).resolve()
         attributed = owners.get(source, ())
         components.update(attributed)
-        components.update(wheel_components(bundle, name.replace("\\", "/")))
+        components.update(wheel_components(bundle, name))
         if kind not in BINARY_TYPES:
             continue
         member = name.replace("\\", "/")

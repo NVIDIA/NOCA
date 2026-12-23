@@ -10,7 +10,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 import yaml
@@ -22,6 +22,25 @@ from scripts.service_package_manifest import ManifestError, verify_manifest
 
 
 class ControllerReleaseTests(unittest.TestCase):
+    def test_runtime_sbom_extracts_wheel_sbom_using_archive_member_name(self):
+        component = {"name": "example", "version": "1.0", "purl": "pkg:generic/example@1.0"}
+        payload = json.dumps({"bomFormat": "CycloneDX", "components": [component]}).encode()
+        for separator in ("/", "\\"):
+            with self.subTest(separator=separator):
+                member = separator.join(("example-1.0.dist-info", "sboms", "sbom.json"))
+                contents = {member: payload}
+                bundle = Mock(toc=contents)
+                bundle.extract.side_effect = contents.__getitem__
+                document = {"packages": [], "relationships": [], "files": []}
+                tables = ({}, [], [(member, "sbom.json", "DATA")])
+                with patch("PyInstaller.archive.readers.CArchiveReader", return_value=bundle), \
+                        patch.object(runtime_sbom, "read_tables", return_value=tables):
+                    runtime_sbom.add_executable(document, {}, Path("browser_controller.exe"), Path("build"),
+                                                ("browser_controller",), {}, "0" * 64)
+                bundle.extract.assert_called_once_with(member)
+                [package] = [item for item in document["packages"] if item["name"] == "example"]
+                self.assertEqual(package["versionInfo"], "1.0")
+
     def test_runtime_sbom_index_requires_matching_archive_identities(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
