@@ -4,6 +4,7 @@
 """Check monorepo source setup paths and delivered attribution."""
 
 from email.message import Message
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -131,6 +132,33 @@ class PackageNoticeTests(unittest.TestCase):
             self.assertIn("example,1.0,MIT", summary)
             self.assertIn(str(delivered.relative_to(output)), summary)
             self.assertTrue((output / "LICENSE").is_file())
+
+    def test_windows_staging_records_verified_supplemental_notices(self):
+        packages = {
+            "MouseInfo": ("0.1.3", "GPL-3.0-or-later"),
+            "PyGetWindow": ("0.0.9", "BSD-3-Clause"),
+            "PyMsgBox": ("2.0.1", "Review required"),
+        }
+        distributions = []
+        for name, (version, _) in packages.items():
+            metadata = Message()
+            metadata["Name"] = name
+            distributions.append(SimpleNamespace(metadata=metadata, version=version, files=[]))
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            with patch.object(stage_package.importlib.metadata, "distributions", return_value=distributions):
+                stage_package.collect_notices(output, "windows")
+            with (output / "third_party/SUMMARY.csv").open(encoding="utf-8", newline="") as stream:
+                summary = {row["Package"]: row for row in csv.DictReader(stream)}
+            for name, (_, declaration) in packages.items():
+                self.assertTrue(summary[name]["LicenseDeclaration"].startswith(declaration))
+            self.assertEqual(summary["liblzma"]["LicenseDeclaration"], "0BSD")
+            sources = json.loads((output / "third_party/LICENSE_SOURCES.json").read_text(encoding="utf-8"))
+            self.assertEqual({item["package"] for item in sources}, {"MouseInfo", "PyGetWindow", "liblzma"})
+            for item in sources:
+                staged = (output / item["path"]).read_bytes()
+                self.assertEqual(staged, (ROOT.parent / item["path"]).read_bytes())
+                self.assertEqual(hashlib.sha256(staged).hexdigest(), item["sha256"])
 
 
 if __name__ == "__main__":
