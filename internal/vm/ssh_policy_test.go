@@ -52,8 +52,10 @@ func TestManagedSSHBaselineParsesWithOpenSSH(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sshd rejected baseline: %v: %s", err, output)
 	}
+	// OpenSSH versions differ in the capitalization of directive names.
+	effectiveConfig := strings.ToLower(string(output))
 	for _, line := range strings.Split(strings.TrimSpace(strings.ToLower(baseline)), "\n") {
-		if !strings.Contains(string(output), line+"\n") {
+		if !strings.Contains(effectiveConfig, line+"\n") {
 			t.Errorf("effective sshd configuration is missing %q", line)
 		}
 	}
