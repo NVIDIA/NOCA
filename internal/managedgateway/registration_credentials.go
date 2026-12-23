@@ -6,6 +6,7 @@ package managedgateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -27,8 +28,11 @@ func registrationUserPath(v Manifest) (string, error) {
 	if filepath.Base(v.Name) != v.Name || v.Name == "." || v.Name == "" {
 		return "", credentials.ErrDenied
 	}
-	root := os.Getenv("XDG_CONFIG_HOME")
-	if root == "" {
+	root, set := os.LookupEnv("XDG_CONFIG_HOME")
+	if set && root == "" {
+		return "", errors.New("XDG_CONFIG_HOME is set but empty; unset it or set an absolute directory")
+	}
+	if !set {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err

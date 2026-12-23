@@ -6,8 +6,10 @@ package managedgateway
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/NVIDIA/NOCA/internal/openshell"
@@ -35,6 +37,9 @@ func checkRegistrationImport(t *testing.T, selected string, fail bool) {
 	t.Setenv("HOME", home)
 	configRoot := filepath.Join(home, ".config")
 	t.Setenv("XDG_CONFIG_HOME", "")
+	if err := os.Unsetenv("XDG_CONFIG_HOME"); err != nil {
+		t.Fatal(err)
+	}
 	// Exercise both the default config location and XDG override.
 	if selected != "" {
 		configRoot = t.TempDir()
@@ -75,6 +80,57 @@ func checkRegistrationImport(t *testing.T, selected string, fail bool) {
 	}
 }
 
+func TestAddRegistrationRejectsSetButEmptyXDGConfigHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	rt := registrationRuntimeFunc(func(map[string]string) error {
+		t.Fatal("empty XDG_CONFIG_HOME must be rejected before importing")
+		return nil
+	})
+	err := AddRegistration(context.Background(), Manifest{Name: "noca-test"}, rt, nil)
+	if err == nil || !strings.Contains(err.Error(), "XDG_CONFIG_HOME") {
+		t.Fatalf("expected an explicit XDG_CONFIG_HOME error, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".config")); !os.IsNotExist(err) {
+		t.Fatalf("empty XDG_CONFIG_HOME fell back to ~/.config: %v", err)
+	}
+}
+
+func TestAddRegistrationRepairsMetadataLessDirectory(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(fmt.Sprint("import-fails=", fail), func(t *testing.T) {
+			configRoot := t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", configRoot)
+			v := Manifest{Name: "noca-test", TLSDir: filepath.Join(t.TempDir(), "tls")}
+			target := filepath.Join(configRoot, "openshell", "gateways", v.Name)
+			leftover := filepath.Join(target, "client", "tls.crt")
+			active := filepath.Join(configRoot, "openshell", "active_gateway")
+			writeRegistrationFixture(t, leftover, "leftover")
+			writeRegistrationFixture(t, active, "external")
+			wantErr := errors.New("import failed")
+			rt := registrationRuntimeFunc(func(env map[string]string) error {
+				writeRegistrationFixture(t, filepath.Join(env["XDG_CONFIG_HOME"], "openshell", "gateways", v.Name, "metadata.json"), "registration")
+				if fail {
+					return wantErr
+				}
+				return nil
+			})
+			err := AddRegistration(context.Background(), v, rt, nil)
+			if fail {
+				if !errors.Is(err, wantErr) {
+					t.Fatalf("import error = %v, want %v", err, wantErr)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			assertRegistrationFile(t, active, "external", false)
+			assertRegistrationFile(t, filepath.Join(target, "metadata.json"), "registration", fail)
+			assertRegistrationFile(t, leftover, "leftover", !fail)
+		})
+	}
+}
+
 func writeRegistrationFixture(t *testing.T, path, value string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -83,6 +139,35 @@ func writeRegistrationFixture(t *testing.T, path, value string) {
 	if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestPublishRegistrationPreservesExistingMetadata(t *testing.T) {
+	root := t.TempDir()
+	source, target := filepath.Join(root, "import"), filepath.Join(root, "existing")
+	writeRegistrationFixture(t, filepath.Join(source, "metadata.json"), "new")
+	writeRegistrationFixture(t, filepath.Join(target, "metadata.json"), "existing")
+	if err := publishRegistration(source, target); err == nil {
+		t.Fatal("publication replaced an existing registration")
+	}
+	assertRegistrationFile(t, filepath.Join(source, "metadata.json"), "new", false)
+	assertRegistrationFile(t, filepath.Join(target, "metadata.json"), "existing", false)
+}
+
+func TestPublishRegistrationDoesNotReplaceSymlink(t *testing.T) {
+	root := t.TempDir()
+	source, target, foreign := filepath.Join(root, "import"), filepath.Join(root, "existing"), filepath.Join(root, "foreign")
+	writeRegistrationFixture(t, filepath.Join(source, "metadata.json"), "new")
+	writeRegistrationFixture(t, filepath.Join(foreign, "client", "tls.crt"), "keep")
+	if err := os.Symlink(foreign, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishRegistration(source, target); err == nil {
+		t.Fatal("publication replaced a symlink")
+	}
+	if got, err := os.Readlink(target); err != nil || got != foreign {
+		t.Fatalf("registration symlink changed: %q, %v", got, err)
+	}
+	assertRegistrationFile(t, filepath.Join(foreign, "client", "tls.crt"), "keep", false)
 }
 
 func assertRegistrationFile(t *testing.T, path, want string, absent bool) {

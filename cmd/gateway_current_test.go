@@ -322,6 +322,18 @@ func TestGatewayStartIgnoresExternalRegistrationsAndCreatesManagedGateway(t *tes
 	}
 }
 
+func TestEnsureRegistrationRejectsEndpointDriftBeforeImport(t *testing.T) {
+	managed := managedgateway.Manifest{Name: "noca-owned", Endpoint: "https://127.0.0.1:18080", TLSDir: t.TempDir()}
+	fake := &fakeGatewayRuntime{result: openshell.Result{Stdout: `[{"name":"noca-owned","endpoint":"https://127.0.0.1:19090"}]`}}
+	err := ensureRegistration(context.Background(), fake, &managed)
+	if err == nil || !strings.Contains(err.Error(), "points to https://127.0.0.1:19090, want https://127.0.0.1:18080") {
+		t.Fatalf("registration drift error = %v", err)
+	}
+	if !reflect.DeepEqual(fake.argsHistory, [][]string{{"gateway", "list", "--output", "json"}}) {
+		t.Fatalf("registration drift caused a mutation: %#v", fake.argsHistory)
+	}
+}
+
 func TestGatewayStartReusesOnlyManagedManifest(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	originalResolve, originalLoad, originalSave, originalService := resolveGatewayRuntime, loadGatewayManifest, saveGatewayManifest, gatewayServiceManager

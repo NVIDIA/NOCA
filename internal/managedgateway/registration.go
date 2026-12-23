@@ -51,5 +51,19 @@ func AddRegistration(ctx context.Context, v Manifest, rt registrationRuntime, st
 	if secure {
 		return PersistRegistration(ctx, v, store)
 	}
-	return os.Rename(filepath.Join(root, "openshell", "gateways", v.Name), target)
+	return publishRegistration(filepath.Join(root, "openshell", "gateways", v.Name), target)
+}
+
+func publishRegistration(source, target string) error {
+	// OpenShell omits metadata-less directories from gateway list. Replace
+	// those leftovers only after the new import succeeds; leave registrations
+	// with metadata and symlinks untouched if they appeared during import.
+	if info, err := os.Lstat(target); err == nil && info.IsDir() {
+		if _, err := os.Lstat(filepath.Join(target, "metadata.json")); os.IsNotExist(err) {
+			if err := os.RemoveAll(target); err != nil {
+				return err
+			}
+		}
+	}
+	return os.Rename(source, target)
 }
