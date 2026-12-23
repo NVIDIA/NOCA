@@ -68,15 +68,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Push the exact tested image as a build candidate
+      - name: Stage the tested native image with Skopeo
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
           ARCH: ${{ matrix.arch }}
         run: |
-          image="$AGENT_IMAGE_REPOSITORY:build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$ARCH"
-          docker tag noca-agent:release "$image"
-          docker push "$image"
-          python agent/scripts/release-image.py record --image "$image" --architecture "$ARCH" \
+          python agent/scripts/release-image.py stage --image noca-agent:release --architecture "$ARCH" \
             --tag "$RELEASE_TAG" --revision "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/agent-image-digests/$ARCH.json"
       - name: Retain the tested native digest
