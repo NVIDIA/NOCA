@@ -47,13 +47,15 @@ The expected steady state is a connected gateway with lifecycle `running`. Lifec
 
 ## Identity and selection
 
-The manifest under `~/.noca/openshell/gateway` binds the service identity, endpoint, database, configuration, and trust material. Sandbox operations use that binding and the sandbox's recorded workspace. An unrelated active OpenShell registration does not replace it.
+The manifest under `~/.noca/openshell/gateway` binds the service identity, endpoint, database, configuration, and trust material. Sandbox operations use that binding and the sandbox's recorded workspace. NOCA commands always use this managed gateway; they never fall back to the default gateway selected for separate `openshell` commands.
+
+Starting or restarting NOCA does not change the default gateway used by separate `openshell` commands. If no OpenShell default is selected, startup leaves it unset.
 
 ```bash
 noca gateway select '<managed-gateway-name>'
 ```
 
-Use the name shown by `gateway status`. `select` restores/selects that managed registration; it does not attach an arbitrary external gateway.
+Use the name shown by `gateway status`. `select` restores/selects that managed registration and changes the default for plain `openshell` commands; it does not attach an arbitrary external gateway.
 
 ## Stop and restart
 

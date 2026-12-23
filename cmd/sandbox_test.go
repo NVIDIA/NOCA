@@ -1130,8 +1130,13 @@ func (f *fakeGatewayRuntime) Run(_ context.Context, args ...string) (result open
 	return openshell.Result{Stdout: "ok\n"}, err
 }
 
-func (f *fakeGatewayRuntime) RunWithEnv(ctx context.Context, _ map[string]string, args ...string) (openshell.Result, error) {
-	return f.Run(ctx, args...)
+func (f *fakeGatewayRuntime) RunWithEnv(ctx context.Context, env map[string]string, args ...string) (openshell.Result, error) {
+	result, err := f.Run(ctx, args...)
+	if err == nil && len(args) == 6 && args[0] == "gateway" && args[1] == "add" && env["XDG_CONFIG_HOME"] != "" {
+		// Model the registration directory created by the real CLI import.
+		err = os.MkdirAll(filepath.Join(env["XDG_CONFIG_HOME"], "openshell", "gateways", args[5]), 0o700)
+	}
+	return result, err
 }
 
 func (f *fakeGatewayRuntime) EnsureBinary(context.Context) (string, error) {

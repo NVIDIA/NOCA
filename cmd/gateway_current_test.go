@@ -280,6 +280,7 @@ func TestGatewaySelectRejectsTransitionalLifecycleBeforeRegistrationMutation(t *
 
 func TestGatewayStartIgnoresExternalRegistrationsAndCreatesManagedGateway(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	originalResolve, originalLoad, originalSave, originalService := resolveGatewayRuntime, loadGatewayManifest, saveGatewayManifest, gatewayServiceManager
 	t.Cleanup(func() {
 		resolveGatewayRuntime, loadGatewayManifest, saveGatewayManifest, gatewayServiceManager = originalResolve, originalLoad, originalSave, originalService
@@ -292,7 +293,6 @@ func TestGatewayStartIgnoresExternalRegistrationsAndCreatesManagedGateway(t *tes
 	saveGatewayManifest = func(m managedgateway.Manifest) error { saved = append(saved, m); return nil }
 	fake := &fakeGatewayRuntime{results: []openshell.Result{
 		{Stdout: `[{"name":"nemoclaw","endpoint":"https://127.0.0.1:8080","active":true}]`},
-		{},
 		{},
 		{Stdout: `{"status":"connected","authentication":{"status":"authenticated"},"version":"0.1.4"}`},
 	}}
@@ -314,8 +314,23 @@ func TestGatewayStartIgnoresExternalRegistrationsAndCreatesManagedGateway(t *tes
 	if !containsString(joined, "gateway add https://127.0.0.1:18080 --local --name noca-owned") {
 		t.Fatalf("managed registration not created: %#v", joined)
 	}
+	if containsString(joined, "gateway select noca-owned") {
+		t.Fatalf("start changed the user's OpenShell selection: %#v", joined)
+	}
 	if len(saved) == 0 || saved[len(saved)-1].Ownership != managedgateway.OwnershipOwned {
 		t.Fatalf("saved manifests = %#v", saved)
+	}
+}
+
+func TestEnsureRegistrationRejectsEndpointDriftBeforeImport(t *testing.T) {
+	managed := managedgateway.Manifest{Name: "noca-owned", Endpoint: "https://127.0.0.1:18080", TLSDir: t.TempDir()}
+	fake := &fakeGatewayRuntime{result: openshell.Result{Stdout: `[{"name":"noca-owned","endpoint":"https://127.0.0.1:19090"}]`}}
+	err := ensureRegistration(context.Background(), fake, &managed)
+	if err == nil || !strings.Contains(err.Error(), "points to https://127.0.0.1:19090, want https://127.0.0.1:18080") {
+		t.Fatalf("registration drift error = %v", err)
+	}
+	if !reflect.DeepEqual(fake.argsHistory, [][]string{{"gateway", "list", "--output", "json"}}) {
+		t.Fatalf("registration drift caused a mutation: %#v", fake.argsHistory)
 	}
 }
 
@@ -332,7 +347,6 @@ func TestGatewayStartReusesOnlyManagedManifest(t *testing.T) {
 	gatewayServiceManager = func() managedGatewayService { return service }
 	fake := &fakeGatewayRuntime{results: []openshell.Result{
 		{Stdout: `[{"name":"nemoclaw","endpoint":"https://127.0.0.1:8080","active":true},{"name":"noca-owned","endpoint":"https://127.0.0.1:18080","active":false}]`},
-		{},
 		{Stdout: `{"status":"connected","authentication":{"status":"authenticated"},"version":"0.1.4"}`},
 	}}
 	resolveGatewayRuntime = func(io.Writer) (gatewayCommandRunner, error) { return fake, nil }
@@ -345,7 +359,6 @@ func TestGatewayStartReusesOnlyManagedManifest(t *testing.T) {
 	}
 	want := [][]string{
 		{"gateway", "list", "--output", "json"},
-		{"gateway", "select", "noca-owned"},
 		{"--gateway", "noca-owned", "--gateway-endpoint", "https://127.0.0.1:18080", "status", "--output", "json"},
 	}
 	if !reflect.DeepEqual(fake.argsHistory, want) {
@@ -523,7 +536,6 @@ func TestGatewayStopRestartPreservesSandboxRegistryIdentity(t *testing.T) {
 	}
 	fake := &fakeGatewayRuntime{results: []openshell.Result{
 		{Stdout: `[{"name":"noca-owned","endpoint":"https://127.0.0.1:18080","active":true}]`},
-		{},
 		{Stdout: `{"status":"connected","authentication":{"status":"authenticated"},"version":"0.1.4"}`},
 	}}
 	resolveGatewayRuntime = func(io.Writer) (gatewayCommandRunner, error) { return fake, nil }
